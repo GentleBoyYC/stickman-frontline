@@ -1,0 +1,1105 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d1114;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #f4f4f2;
+}
+
+#game-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+}
+
+#hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ================= BATTLEFIELD 1 MINIMAL IN-GAME HUD ================= */
+.hud-top-bar {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 4px 10px;
+  background: transparent;
+  border: none;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.92);
+}
+
+.sector-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.86);
+  white-space: nowrap;
+}
+
+.front-strip {
+  width: 320px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.front-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  pointer-events: auto;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.72));
+  opacity: 0.88;
+}
+
+.front-line-track {
+  position: relative;
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.68) 50%, rgba(255, 255, 255, 0.25) 100%);
+}
+
+.track-tick {
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.45);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.track-tick i {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+}
+
+.front-hq-dot {
+  position: absolute;
+  top: -5px;
+  width: 7px;
+  height: 11px;
+  background: #c8423a;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  transform: translateX(-50%);
+}
+
+.front-hq-dot.destroyed {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.front-clash-dot {
+  position: absolute;
+  top: -6px;
+  width: 2px;
+  height: 13px;
+  background: #e27848;
+  transform: translateX(-50%);
+}
+
+.front-ifv-dot {
+  position: absolute;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  background: rgba(182, 214, 152, 0.92);
+  transform: translateX(-50%);
+}
+
+.front-player-dot {
+  position: absolute;
+  top: -4px;
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  transform: translateX(-50%) rotate(45deg);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.72);
+}
+
+.hud-top-actions {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+/* BF1 translucent white button -> pure white fill + black text on hover/active */
+.hud-btn-mini {
+  pointer-events: auto;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.74);
+  border: none;
+  border-radius: 0;
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.hud-btn-mini:hover {
+  background: #ffffff;
+  color: #0b0c0d;
+  font-weight: 600;
+}
+
+.hud-event-banner {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 18px;
+  background: linear-gradient(90deg, rgba(10, 12, 14, 0) 0%, rgba(10, 12, 14, 0.68) 18%, rgba(10, 12, 14, 0.68) 82%, rgba(10, 12, 14, 0) 100%);
+  border-left: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  white-space: nowrap;
+}
+
+.hud-event-banner.visible {
+  opacity: 1;
+}
+
+/* Bottom-left vitals: zero box card, crisp hairline white bar */
+.hud-bottom-left {
+  position: absolute;
+  left: 34px;
+  bottom: 34px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+}
+
+.hp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vital-tag {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.hp-bar-bg {
+  width: 154px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.hp-bar-fill {
+  height: 100%;
+  background: #ffffff;
+  transition: width 0.1s linear, background-color 0.2s ease;
+}
+
+.bleed-tag {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #ee7466;
+  font-weight: 600;
+}
+
+.limb-row {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: rgba(235, 168, 152, 0.88);
+}
+
+/* Bottom-right weapons: borderless typography & underline active slot */
+.hud-bottom-right {
+  position: absolute;
+  right: 34px;
+  bottom: 34px;
+  text-align: right;
+  padding: 0;
+  background: transparent;
+  border: none;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.96);
+}
+
+.ammo-readout {
+  font-size: 21px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.96);
+  font-variant-numeric: tabular-nums;
+}
+
+.slots-strip {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 560px;
+  gap: 2px;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.slot-pill,
+button.slot-pill {
+  pointer-events: auto;
+  appearance: none;
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  padding: 4px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+button.slot-pill:hover {
+  background: #ffffff;
+  color: #0b0c0d;
+  font-weight: 600;
+}
+
+.slot-pill.active,
+button.slot-pill.active {
+  background: transparent;
+  color: #ffffff;
+  border-bottom-color: #ffffff;
+  font-weight: 600;
+}
+
+.tactical-strip {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-keys-strip {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.42);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+}
+
+/* ================= BATTLEFIELD 1 LEFT-ALIGNED BORDERLESS MAIN MENU ================= */
+.overlay-title {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-left: clamp(44px, 7vw, 124px);
+  background: linear-gradient(90deg, rgba(6, 9, 12, 0.78) 0%, rgba(6, 9, 12, 0.42) 34%, rgba(6, 9, 12, 0.06) 66%, rgba(6, 9, 12, 0.22) 100%);
+}
+
+.title-card {
+  text-align: left;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  max-width: none;
+}
+
+.title-emblem {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.34em;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 10px;
+}
+
+.title-card h1 {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+  font-size: clamp(42px, 4.8vw, 64px);
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  color: #ffffff;
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.65);
+  margin-bottom: 8px;
+  white-space: nowrap;
+}
+
+.title-sub {
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.66);
+  margin-bottom: 38px;
+  white-space: nowrap;
+}
+
+.menu-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 280px;
+  max-width: 320px;
+  margin: 0;
+}
+
+/* Signature BF1 button: completely transparent & borderless -> sweeps to solid white + black text! */
+.btn-menu-primary,
+.btn-menu-item,
+.btn-menu-ghost,
+.btn-secondary,
+.btn-start {
+  position: relative;
+  appearance: none;
+  pointer-events: auto;
+  overflow: hidden;
+  padding: 12px 18px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.88);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  z-index: 0;
+  transition: color 0.18s ease, padding-left 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+}
+
+.btn-menu-primary::before,
+.btn-menu-item::before,
+.btn-menu-ghost::before,
+.btn-secondary::before,
+.btn-start::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  transform: translateX(-8px);
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: -1;
+}
+
+.btn-menu-primary:hover,
+.btn-menu-primary:focus-visible,
+.btn-menu-item:hover,
+.btn-menu-item:focus-visible,
+.btn-menu-ghost:hover,
+.btn-menu-ghost:focus-visible,
+.btn-secondary:hover,
+.btn-secondary:focus-visible,
+.btn-start:hover,
+.btn-start:focus-visible {
+  color: #0b0c0d;
+  font-weight: 700;
+}
+
+.btn-menu-primary:hover::before,
+.btn-menu-primary:focus-visible::before,
+.btn-menu-item:hover::before,
+.btn-menu-item:focus-visible::before,
+.btn-menu-ghost:hover::before,
+.btn-menu-ghost:focus-visible::before,
+.btn-secondary:hover::before,
+.btn-secondary:focus-visible::before,
+.btn-start:hover::before,
+.btn-start:focus-visible::before {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.menu-stack .btn-menu-primary:hover,
+.menu-stack .btn-menu-item:hover,
+.menu-stack .btn-menu-ghost:hover {
+  padding-left: 24px;
+}
+
+.btn-menu-primary {
+  color: #ffffff;
+  font-weight: 600;
+  border-left: 2px solid rgba(255, 255, 255, 0.72);
+}
+
+.btn-menu-primary:hover {
+  border-left-color: #ffffff;
+}
+
+.btn-menu-ghost {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.btn-menu-locked {
+  color: rgba(255, 255, 255, 0.32) !important;
+  cursor: not-allowed !important;
+  font-size: 13px;
+}
+
+.btn-menu-locked:hover {
+  color: rgba(255, 255, 255, 0.36) !important;
+  font-weight: 500 !important;
+  padding-left: 18px !important;
+}
+
+.btn-menu-locked:hover::before {
+  opacity: 0 !important;
+}
+
+.btn-menu-rediron {
+  color: #f4d6d2 !important;
+  border-left: 2px solid rgba(186, 62, 56, 0.85) !important;
+}
+
+.btn-menu-rediron:hover {
+  color: #0b0c0d !important;
+}
+
+.menu-row-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.menu-row-btns .btn-start,
+.menu-row-btns .btn-secondary {
+  text-align: center;
+  padding: 10px 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.modal-footer .btn-start,
+.modal-footer .btn-secondary {
+  text-align: center;
+  padding: 10px 26px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.32);
+}
+
+/* ================= BATTLEFIELD 1 PROLOGUE-STYLE DEATH SCREEN (KEPT ENLARGED!) ================= */
+.overlay-memorial {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(8, 9, 11, 0.58) 0%, rgba(4, 5, 6, 0.92) 78%);
+  animation: memorialFadeIn 1.15s ease forwards;
+  cursor: pointer;
+}
+
+.memorial-content {
+  text-align: center;
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+  animation: memorialRise 1.4s ease forwards;
+}
+
+.memorial-name {
+  font-size: clamp(50px, 6vw, 72px);
+  font-weight: 400;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: #f0eadc;
+  text-shadow: 0 2px 28px rgba(0, 0, 0, 0.88);
+}
+
+.memorial-rule {
+  width: 168px;
+  height: 1px;
+  margin: 22px auto 20px;
+  background: linear-gradient(90deg, rgba(226, 218, 200, 0), rgba(226, 218, 200, 0.62), rgba(226, 218, 200, 0));
+}
+
+.memorial-dates {
+  font-size: clamp(22px, 2.3vw, 28px);
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
+  color: rgba(222, 214, 198, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.memorial-cause {
+  margin-top: 14px;
+  font-size: clamp(17px, 1.8vw, 22px);
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  color: rgba(214, 188, 162, 0.82);
+}
+
+.memorial-hint {
+  position: absolute;
+  bottom: 44px;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  color: rgba(220, 212, 198, 0.58);
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+
+.memorial-hint.visible {
+  opacity: 1;
+}
+
+@keyframes memorialFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes memorialRise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ================= VICTORY & MODALS (BF1 TRANSLUCENT HAIRLINE STYLE) ================= */
+.overlay-victory {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(10, 12, 14, 0.72) 0%, rgba(4, 6, 8, 0.94) 84%);
+  animation: memorialFadeIn 0.9s ease forwards;
+}
+
+.victory-card {
+  text-align: center;
+  padding: 36px 48px;
+  background: transparent;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+  min-width: 440px;
+  max-width: 660px;
+}
+
+.victory-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 8px;
+}
+
+.victory-title {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+  font-size: 42px;
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  color: #ffffff;
+  margin-bottom: 12px;
+}
+
+.victory-sub {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+  margin-bottom: 24px;
+}
+
+.victory-stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 16px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.v-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v-label {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.v-val {
+  font-size: 18px;
+  font-weight: 400;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.victory-fallen {
+  margin: 0 auto 20px;
+  padding-top: 12px;
+}
+
+.v-fallen-title {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: rgba(255, 255, 255, 0.56);
+  margin-bottom: 8px;
+}
+
+.v-fallen-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.v-fallen-chip {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 12px;
+  padding: 2px 8px;
+  color: rgba(255, 255, 255, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.overlay-modal {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 8, 10, 0.78);
+  backdrop-filter: blur(5px);
+  z-index: 20;
+}
+
+.modal-card {
+  padding: 30px 38px;
+  background: rgba(10, 13, 16, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 0;
+  text-align: center;
+}
+
+.modal-card .menu-stack {
+  margin: 0 auto;
+}
+
+.settings-card {
+  min-width: 390px;
+  text-align: left;
+}
+
+.modal-title {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  color: #ffffff;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.setting-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.setting-control input[type="range"] {
+  width: 128px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.setting-val {
+  width: 40px;
+  text-align: right;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.toggle-btn {
+  min-width: 58px;
+  padding: 5px 14px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.76);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.toggle-btn:hover,
+.toggle-btn.active {
+  color: #0b0c0d;
+  background: #ffffff;
+  border-color: #ffffff;
+  font-weight: 700;
+}
+
+.modal-footer {
+  margin-top: 22px;
+  text-align: center;
+}
+
+/* Training range & tutorial overlays (clean translucent BF1 strip) */
+.hud-range-bar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 2px 6px;
+  background: rgba(8, 10, 12, 0.36);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.hud-tutorial-card {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 360px;
+  padding: 10px 20px;
+  background: rgba(8, 10, 12, 0.54);
+  border-top: 1px solid rgba(255, 255, 255, 0.26);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.26);
+  text-align: center;
+}
+
+.tut-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.tut-step-tag {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.tut-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.tut-dot {
+  width: 8px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.tut-dot.active {
+  background: #ffffff;
+  width: 16px;
+}
+
+.tut-dot.done {
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.tut-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+  margin-bottom: 2px;
+}
+
+.tut-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* Prologue player overlay (unchanged functional layout, sleek BF1 hairline chrome) */
+.overlay-prologue {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #14100d;
+  pointer-events: auto;
+}
+
+#prologue-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+.prologue-top {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.prologue-act-tag {
+  padding: 5px 12px;
+  background: rgba(10, 9, 8, 0.56);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.34);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: #f4f2ee;
+}
+
+.prologue-skip-btn {
+  pointer-events: auto;
+  padding: 5px 14px;
+  font-size: 12px;
+  background: rgba(10, 9, 8, 0.56);
+}
+
+.prologue-end {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.prologue-end .btn-menu-primary,
+.prologue-end .btn-menu-item,
+.prologue-end .btn-menu-ghost {
+  width: auto;
+  min-width: 136px;
+  text-align: center;
+  padding: 10px 22px;
+}
+
+.prologue-bar {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: rgba(10, 10, 10, 0.62);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(4px);
+}
+
+.prologue-progress {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.prologue-fill {
+  height: 100%;
+  width: 0%;
+  background: #ffffff;
+  transition: width 0.08s linear;
+}
+
+.prologue-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+}
+
+/* Archive & Role Picker modals (BF1 translucent hairline + pure white hover invert!) */
+.archive-card {
+  width: min(650px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+
+.archive-nations {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.archive-nation-card {
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: center;
+}
+
+.archive-flag-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.archive-nation-name {
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  margin-bottom: 5px;
+}
+
+.archive-nation-desc {
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.64);
+}
+
+.archive-wall-header {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.85);
+  margin-bottom: 8px;
+}
+
+.archive-wall-list {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.archive-wall-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid rgba(255, 255, 255, 0.36);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.archive-wall-row em {
+  font-style: normal;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.archive-empty {
+  text-align: center;
+  padding: 20px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.role-card-modal {
+  min-width: 560px;
+  max-width: 92vw;
+}
+
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  text-align: left;
+}
+
+.role-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 14px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.role-pick strong {
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  color: inherit;
+}
+
+.role-pick span {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.role-pick em {
+  font-style: normal;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.role-pick:hover,
+.role-pick.active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0b0c0d;
+}
+
+.role-pick:hover span,
+.role-pick.active span,
+.role-pick:hover em,
+.role-pick.active em {
+  color: rgba(11, 12, 13, 0.76);
+}

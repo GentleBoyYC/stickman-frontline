@@ -1,0 +1,14 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.local
+
+# Local backups, temporary style mockups, and exported large videos
+_backup_pre_style_b_ui/
+style-preview/
+output/*.mp4
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db

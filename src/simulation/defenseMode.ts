@@ -145,8 +145,8 @@ export function initDefenseBattlefield(sim: WorldSimulation): void {
   addObs('sandbag', DEFENSE_LINE_2_X - 40, 36, 18, 220);
   addObs('tank_trap', DEFENSE_LINE_3_X - 200, 34, 28, 260);
 
-  // Starter defensive armor (1 friendly IFV + 1 friendly Tank guarding Lines 2 & 3, clear of rack/trench crater)
-  const defIfv = createIFV('allies', DEFENSE_LINE_2_X + 260, sim.terrain, '铁棘-02', DEFENSE_LINE_1_X + 120);
+  // Starter defensive armor (1 friendly IFV parked flat at 35200px plateau + 1 friendly Tank guarding Lines 2 & 3)
+  const defIfv = createIFV('allies', DEFENSE_LINE_2_X + 400, sim.terrain, '铁棘-02', DEFENSE_LINE_1_X + 120);
   defIfv.turretAngle = Math.PI;
   defIfv.turretAmmo = 120;
   defIfv.fuel = defIfv.maxFuel;
@@ -353,6 +353,7 @@ export function stepDefenseMode(sim: WorldSimulation, dt: number): void {
       duration: 6.5,
     });
     sim.audio.playOfficerWhistle(DEFENSE_LINE_2_X, true);
+    sim.audio.playDefenseAlarm();
   } else if (ds.activeLine === 2 && breachX > DEFENSE_LINE_2_X + 1650) {
     ds.activeLine = 3;
     sim.director.frontlineX = DEFENSE_LINE_3_X;
@@ -370,6 +371,7 @@ export function stepDefenseMode(sim: WorldSimulation, dt: number): void {
       duration: 7.5,
     });
     sim.audio.playOfficerWhistle(DEFENSE_LINE_3_X, true);
+    sim.audio.playDefenseAlarm();
   }
 
   if (ds.phase === 'prep' || ds.phase === 'lull') {

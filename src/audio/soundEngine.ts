@@ -23,6 +23,7 @@ export class BattlefieldAudio {
   private engineOscNode: OscillatorNode | null = null;
   private ambientUnlocked = false;
   private cabinMuffled = false;
+  private trenchMuffled = false;
   private stepSoundCooldown = 0;
   private heartbeatTimer = 0;
   private tinnitusOscNode: OscillatorNode | null = null;
@@ -249,7 +250,8 @@ export class BattlefieldAudio {
     nearestVehDist: number,
     nearestVehSpeed: number,
     inSealedCabin: boolean,
-    dt: number
+    dt: number,
+    inCoverDepth = 0
   ): void {
     this.stepSoundCooldown = Math.max(0, this.stepSoundCooldown - dt);
     if (!this.ctx || !this.worldFilter) return;
@@ -275,10 +277,39 @@ export class BattlefieldAudio {
       this.engineOscNode.frequency.setTargetAtTime(42 + speedNorm * 28, now, 0.16);
     }
 
-    // Muffle exterior world audio smoothly while sealed inside IFV or Tank armor!
-    if (inSealedCabin !== this.cabinMuffled && this.tinnitusCooldown <= 0.1) {
+    // Muffle exterior world audio smoothly while sealed inside armor or hunkered deep inside a trench!
+    const inTrench = !inSealedCabin && inCoverDepth >= 18;
+    if ((inSealedCabin !== this.cabinMuffled || inTrench !== this.trenchMuffled) && this.tinnitusCooldown <= 0.1) {
       this.cabinMuffled = inSealedCabin;
-      this.worldFilter.frequency.setTargetAtTime(inSealedCabin ? 680 : 18000, now, 0.18);
+      this.trenchMuffled = inTrench;
+      const targetCutoff = inSealedCabin ? 680 : inTrench ? 4800 : 18000;
+      this.worldFilter.frequency.setTargetAtTime(targetCutoff, now, 0.2);
+    }
+  }
+
+  /**
+   * Urgent low brass/bell klaxon when a defensive line falls in Red-Iron Defense Mode.
+   */
+  public playDefenseAlarm(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.42;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(i % 2 === 0 ? 310 : 246, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.09, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 920;
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.38);
     }
   }
 

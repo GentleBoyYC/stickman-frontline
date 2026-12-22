@@ -27,26 +27,31 @@ export const DEFAULT_SETTINGS: GameSettings = {
 const STORAGE_KEY = 'stickman_frontline_settings_v1';
 
 export function loadSettings(): GameSettings {
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const fallbackScale: RenderScalePreset = isTouchDevice ? 'balanced' : 'native';
   try {
-    if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS };
+    if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS, renderScale: fallbackScale };
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS, renderScale: fallbackScale };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
       volume: typeof parsed.volume === 'number' && Number.isFinite(parsed.volume) ? Math.min(1, Math.max(0, parsed.volume)) : DEFAULT_SETTINGS.volume,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted,
       marchingMusic: typeof parsed.marchingMusic === 'boolean' ? parsed.marchingMusic : DEFAULT_SETTINGS.marchingMusic,
       shakeScale: typeof parsed.shakeScale === 'number' && Number.isFinite(parsed.shakeScale) ? Math.min(1.5, Math.max(0, parsed.shakeScale)) : DEFAULT_SETTINGS.shakeScale,
-      showKeyHints: typeof parsed.showKeyHints === 'boolean' ? parsed.showKeyHints : DEFAULT_SETTINGS.showKeyHints,
+      showKeyHints: typeof parsed.showKeyHints === 'boolean' ? parsed.showKeyHints : !isTouchDevice,
       goreEnabled: typeof parsed.goreEnabled === 'boolean' ? parsed.goreEnabled : DEFAULT_SETTINGS.goreEnabled,
       quality: parsed.quality === 'smooth' ? 'smooth' : 'high',
       renderScale:
-        parsed.renderScale === 'balanced' || parsed.renderScale === 'performance'
+        parsed.renderScale === 'balanced' || parsed.renderScale === 'performance' || parsed.renderScale === 'native'
           ? parsed.renderScale
-          : 'native',
+          : fallbackScale,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, renderScale: fallbackScale };
   }
 }
 

@@ -20,6 +20,9 @@ export class InputController {
   private callHelpQueued = false;
   private slotQueued: number | null = null;
   private plantMineQueued = false;
+  private virtualMoveX = 0;
+  private virtualSprint = false;
+  private touchFireHeld = false;
 
   public mouseScreenX = 640;
   public mouseScreenY = 320;
@@ -31,6 +34,46 @@ export class InputController {
   public resetZoom(): void {
     this.targetZoom = 1;
     this.zoomHintTimer = 0;
+  }
+
+  public setVirtualMove(dirX: number, sprint: boolean): void {
+    this.virtualMoveX = dirX;
+    this.virtualSprint = sprint;
+  }
+
+  public setTouchAimScreen(screenX: number, screenY: number): void {
+    this.mouseScreenX = screenX;
+    this.mouseScreenY = screenY;
+  }
+
+  public setTouchFire(held: boolean): void {
+    if (held && !this.touchFireHeld) {
+      if (this.onFirstGesture) this.onFirstGesture();
+      this.firePressedQueued = true;
+    }
+    this.touchFireHeld = held;
+  }
+
+  public setPinchZoom(nextZoom: number): void {
+    this.targetZoom = Math.min(2.2, Math.max(0.72, Math.round(nextZoom * 100) / 100));
+    this.zoomHintTimer = 1.4;
+  }
+
+  public triggerVirtualAction(
+    kind: 'jump' | 'crouch' | 'prone' | 'reload' | 'interact' | 'bandage' | 'frag' | 'smoke' | 'melee' | 'call' | 'mine'
+  ): void {
+    if (this.onFirstGesture) this.onFirstGesture();
+    if (kind === 'jump') this.jumpQueued = true;
+    else if (kind === 'crouch') this.crouchQueued = true;
+    else if (kind === 'prone') this.proneQueued = true;
+    else if (kind === 'reload') this.reloadQueued = true;
+    else if (kind === 'interact') this.interactQueued = true;
+    else if (kind === 'bandage') this.bandageQueued = true;
+    else if (kind === 'frag') this.fragReleasePower = 0.68;
+    else if (kind === 'smoke') this.smokeReleasePower = 0.6;
+    else if (kind === 'melee') this.meleeQueued = true;
+    else if (kind === 'call') this.callHelpQueued = true;
+    else if (kind === 'mine') this.plantMineQueued = true;
   }
 
   private bindCanvasListeners(target: HTMLCanvasElement): void {
@@ -177,15 +220,15 @@ export class InputController {
     const chargePower = this.fragHeld || this.smokeHeld ? Math.min(1, Math.max(0.18, this.grenadeChargeTime / 0.65)) : 0;
 
     const state: PlayerInputState = {
-      left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
-      right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
+      left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') || this.virtualMoveX < -0.22,
+      right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') || this.virtualMoveX > 0.22,
       up: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp'),
       down: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown'),
-      sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
+      sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight') || this.virtualSprint,
       jumpPressed: this.jumpQueued,
       crouchToggle: this.crouchQueued,
       proneToggle: this.proneQueued,
-      fireHeld: this.fireHeld,
+      fireHeld: this.fireHeld || this.touchFireHeld,
       firePressed: this.firePressedQueued,
       altFireHeld: this.altFireHeld,
       reloadPressed: this.reloadQueued,

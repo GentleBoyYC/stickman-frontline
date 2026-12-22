@@ -1,9 +1,14 @@
 import { SECTORS, WEAPON_SPECS, WORLD_WIDTH } from '../core/constants';
 import { clamp } from '../core/math';
 import { loadCampaignProgress } from '../core/campaignProgress';
-import { loadCheckpoint, type CampaignCheckpoint } from '../core/checkpoint';
+import { loadCheckpoint, CHECKPOINT_MILESTONES, type CampaignCheckpoint } from '../core/checkpoint';
 import { loadMemorialWall } from '../core/memorialWall';
-import { loadCollectedLetters, type CollectedLetterRecord } from '../core/letterArchive';
+import {
+  loadCollectedLeaflets,
+  loadCollectedLetters,
+  type CollectedLeafletRecord,
+  type CollectedLetterRecord,
+} from '../core/letterArchive';
 import type { GameMode, GameSettings } from '../core/settings';
 import type { CampaignRoleMode, MapTheme, PlayerNation, SoldierRole } from '../core/types';
 import { TUTORIAL_STEPS, type WorldSimulation } from '../simulation/worldSim';
@@ -37,9 +42,10 @@ export class BattlefieldHUD {
   private settingsVisible = false;
   private trainingMenuOpen = false;
   private redIronMenuOpen = false;
+  private chapterMenuOpen = false;
   private prologueVisible = false;
   private archiveVisible = false;
-  private archiveTab: 'wall' | 'letters' = 'wall';
+  private archiveTab: 'wall' | 'letters' | 'leaflets' = 'wall';
   private roleVisible = false;
   private noteExpanded = false;
   private lastNoteKey = '';
@@ -231,12 +237,21 @@ export class BattlefieldHUD {
           <div class="menu-stack" id="menu-main-panel">
             <button class="btn-menu-primary hidden" id="btn-continue-checkpoint">继续战役</button>
             <button class="btn-menu-primary" id="btn-mode-campaign">新战役 · 青原共和国</button>
+            <button class="btn-menu-item" id="btn-menu-chapters">章节直达</button>
             <button class="btn-menu-item btn-menu-locked" id="btn-mode-rediron" disabled>赤铁联邦战役（通关青原解锁）</button>
             <button class="btn-menu-item" id="btn-menu-map-theme">战场天候：冷雨夜</button>
             <button class="btn-menu-item" id="btn-open-prologue">序幕动画</button>
             <button class="btn-menu-item" id="btn-open-archive">灰石档案</button>
             <button class="btn-menu-item" id="btn-menu-training">训练</button>
             <button class="btn-menu-item" id="btn-open-settings">设置</button>
+          </div>
+
+          <div class="menu-stack hidden" id="menu-chapter-panel">
+            ${CHECKPOINT_MILESTONES.map(
+              (m, idx) =>
+                `<button class="btn-menu-item" data-chapter-idx="${idx}">第 ${idx + 1} 段 · ${m.name}</button>`
+            ).join('')}
+            <button class="btn-menu-ghost" id="btn-chapter-back">返回</button>
           </div>
 
           <div class="menu-stack hidden" id="menu-training-panel">
@@ -331,6 +346,7 @@ export class BattlefieldHUD {
           <div class="archive-tabs">
             <button type="button" class="archive-tab active" id="tab-archive-wall">阵亡纪念墙</button>
             <button type="button" class="archive-tab" id="tab-archive-letters">收集的家书</button>
+            <button type="button" class="archive-tab" id="tab-archive-leaflets">空投传单</button>
           </div>
           <div id="archive-wall-pane">
             <div class="archive-wall-header">永久阵亡纪念墙（跨局保留 · 2026.12.19）</div>
@@ -340,9 +356,21 @@ export class BattlefieldHUD {
             <div class="archive-wall-header">未寄出的前线家书（点击可展开全文阅读）</div>
             <div class="archive-wall-list" id="archive-letters-list"></div>
           </div>
+          <div id="archive-leaflets-pane" class="hidden">
+            <div class="archive-wall-header">收集的战场空投传单（点击可展开全文）</div>
+            <div class="archive-wall-list" id="archive-leaflets-list"></div>
+          </div>
           <div class="modal-footer">
             <button class="btn-start" id="btn-archive-close">返回</button>
           </div>
+        </div>
+      </div>
+
+      <div class="rotate-device-overlay" id="rotate-device-overlay">
+        <div class="rotate-card">
+          <div class="rotate-icon">↻</div>
+          <strong>请横屏游玩</strong>
+          <span>将设备旋转至横向，以获得完整战线视野与触控操作体验。</span>
         </div>
       </div>
 
@@ -524,6 +552,7 @@ export class BattlefieldHUD {
       this.settingsVisible = false;
       this.trainingMenuOpen = false;
       this.redIronMenuOpen = false;
+      this.chapterMenuOpen = false;
       this.roleVisible = false;
       this.lastSlotsKey = '';
       this.lastNationKey = '';
@@ -533,6 +562,7 @@ export class BattlefieldHUD {
       this.root.querySelector('#victory-overlay')?.classList.add('hidden');
       this.root.querySelector('#role-overlay')?.classList.add('hidden');
       this.root.querySelector('#menu-rediron-panel')?.classList.add('hidden');
+      this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
       cb.onStartMode(mode, nation, roleMode, mapTheme);
     };
@@ -581,6 +611,45 @@ export class BattlefieldHUD {
       this.root.querySelector('#role-overlay')?.classList.add('hidden');
       cb.onContinueCheckpoint(cp);
     });
+    this.root.querySelector('#btn-menu-chapters')?.addEventListener('click', () => {
+      this.chapterMenuOpen = true;
+      this.root.querySelector('#menu-main-panel')?.classList.add('hidden');
+      this.root.querySelector('#menu-chapter-panel')?.classList.remove('hidden');
+    });
+    this.root.querySelector('#btn-chapter-back')?.addEventListener('click', () => {
+      this.chapterMenuOpen = false;
+      this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
+      this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
+    });
+    this.root.querySelector('#menu-chapter-panel')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('[data-chapter-idx]') as HTMLElement | null;
+      if (!btn) return;
+      const m = CHECKPOINT_MILESTONES[Number(btn.dataset.chapterIdx)];
+      if (!m) return;
+      this.titleVisible = false;
+      this.chapterMenuOpen = false;
+      this.lastSlotsKey = '';
+      this.lastNationKey = '';
+      this.root.querySelector('#title-overlay')?.classList.add('hidden');
+      this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
+      this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
+      cb.onContinueCheckpoint({
+        sectorId: m.id,
+        sectorName: m.name,
+        playerNation: 'qingyuan',
+        mapTheme: this.selectedMapTheme,
+        playerX: m.x,
+        frontlineX: Math.max(m.x + 1200, 30800),
+        elapsedTime: 0,
+        warKillsAllies: 0,
+        warKillsEnemies: 0,
+        enemyVehiclesDestroyed: 0,
+        tasksCompleted: 0,
+        fallenPlayerNames: [],
+        savedAt: Date.now(),
+      });
+    });
+
     this.root.querySelector('#btn-mode-campaign')?.addEventListener('click', () => launchMode('campaign', 'qingyuan', 'offense', this.selectedMapTheme));
     this.root.querySelector('#btn-mode-rediron')?.addEventListener('click', () => {
       if (!loadCampaignProgress().qingyuanCleared) return;
@@ -652,18 +721,38 @@ export class BattlefieldHUD {
       listEl.innerHTML = letters
         .map(
           (l, idx) =>
-            `<button type="button" class="archive-letter-row" data-letter-idx="${idx}"><strong>${l.faction === 'enemies' ? '赤铁' : '青原'} · ${l.title}</strong><span>${l.summary}</span><em>${l.sender} · ${l.dateLabel}</em></button>`
+            `<button type="button" class="archive-letter-row" data-letter-idx="${idx}"><strong>${l.faction === 'enemies' ? '赤铁' : '青原'} · ${l.title}</strong><span>${l.summary}</span><em>${l.fallenSoldierName ? `自 ${l.fallenSoldierName} 遗物收起 · ` : ''}${l.sender} · ${l.dateLabel}</em></button>`
+        )
+        .join('');
+    };
+    const renderArchiveLeaflets = () => {
+      const listEl = this.root.querySelector('#archive-leaflets-list');
+      if (!listEl) return;
+      const leaflets = loadCollectedLeaflets();
+      if (leaflets.length === 0) {
+        listEl.innerHTML = '<div class="archive-empty">尚未收集任何传单——留意侦察机空投的飘落纸片。</div>';
+        return;
+      }
+      listEl.innerHTML = leaflets
+        .map(
+          (lf, idx) =>
+            `<button type="button" class="archive-letter-row" data-leaflet-idx="${idx}"><strong>${lf.faction === 'enemies' ? '赤铁' : '青原'} · ${lf.title}</strong><span>${lf.summary}</span><em>战场空投印刷件</em></button>`
         )
         .join('');
     };
     const syncArchiveTab = () => {
       const isWall = this.archiveTab === 'wall';
+      const isLetters = this.archiveTab === 'letters';
+      const isLeaflets = this.archiveTab === 'leaflets';
       this.root.querySelector('#tab-archive-wall')?.classList.toggle('active', isWall);
-      this.root.querySelector('#tab-archive-letters')?.classList.toggle('active', !isWall);
+      this.root.querySelector('#tab-archive-letters')?.classList.toggle('active', isLetters);
+      this.root.querySelector('#tab-archive-leaflets')?.classList.toggle('active', isLeaflets);
       this.root.querySelector('#archive-wall-pane')?.classList.toggle('hidden', !isWall);
-      this.root.querySelector('#archive-letters-pane')?.classList.toggle('hidden', isWall);
+      this.root.querySelector('#archive-letters-pane')?.classList.toggle('hidden', !isLetters);
+      this.root.querySelector('#archive-leaflets-pane')?.classList.toggle('hidden', !isLeaflets);
       if (isWall) renderArchiveWall();
-      else renderArchiveLetters();
+      else if (isLetters) renderArchiveLetters();
+      else renderArchiveLeaflets();
     };
     const openExpandedNote = (data: {
       kind: 'letter' | 'leaflet';
@@ -716,6 +805,28 @@ export class BattlefieldHUD {
     this.root.querySelector('#tab-archive-letters')?.addEventListener('click', () => {
       this.archiveTab = 'letters';
       syncArchiveTab();
+    });
+    this.root.querySelector('#tab-archive-leaflets')?.addEventListener('click', () => {
+      this.archiveTab = 'leaflets';
+      syncArchiveTab();
+    });
+    this.root.querySelector('#archive-leaflets-list')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('[data-leaflet-idx]') as HTMLElement | null;
+      if (!btn) return;
+      const idx = Number(btn.dataset.leafletIdx);
+      const list: CollectedLeafletRecord[] = loadCollectedLeaflets();
+      const lf = list[idx];
+      if (!lf) return;
+      openExpandedNote({
+        kind: 'leaflet',
+        faction: lf.faction,
+        title: lf.title,
+        sender: '空投传单',
+        recipient: '',
+        dateLabel: '前线印件',
+        summary: lf.summary,
+        body: lf.body,
+      });
     });
     this.root.querySelector('#archive-letters-list')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement | null)?.closest('[data-letter-idx]') as HTMLElement | null;
@@ -947,6 +1058,10 @@ export class BattlefieldHUD {
         } else if (this.settingsVisible) {
           this.settingsVisible = false;
           this.root.querySelector('#settings-overlay')?.classList.add('hidden');
+        } else if (this.titleVisible && this.chapterMenuOpen) {
+          this.chapterMenuOpen = false;
+          this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
+          this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
         } else if (this.titleVisible && this.redIronMenuOpen) {
           this.redIronMenuOpen = false;
           this.root.querySelector('#menu-rediron-panel')?.classList.add('hidden');

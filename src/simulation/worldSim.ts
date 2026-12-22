@@ -960,7 +960,8 @@ export class WorldSimulation {
       }
     }
     const rainIntensity = this.mode === 'campaign' ? clamp(this.cameraX / 22000, 0.25, 0.95) : 0.35;
-    this.audio.updateAmbience(rainIntensity, nearestVehDist, nearestVehSpeed, inSealedCabin, clampedDt);
+    const playerCover = player && player.alive && player.inVehicleId === null ? this.terrain.getCoverDepth(player.x) : 0;
+    this.audio.updateAmbience(rainIntensity, nearestVehDist, nearestVehSpeed, inSealedCabin, clampedDt, playerCover);
     this.audio.updateVitalsAudio(
       player?.alive ? player.blood : 100,
       Boolean(player && player.alive && (player.bleedCollapseTimer ?? 0) > 0),

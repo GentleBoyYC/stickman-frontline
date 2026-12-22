@@ -1,5 +1,5 @@
 import { MAP_ZONES, WEAPON_SPECS } from '../core/constants';
-import { recordCollectedLetter } from '../core/letterArchive';
+import { recordCollectedLeaflet, recordCollectedLetter } from '../core/letterArchive';
 import { clamp } from '../core/math';
 import type { PlayerInputState, Soldier, SupplyCrate } from '../core/types';
 import { saySoldierLine } from './ai';
@@ -457,18 +457,29 @@ export function evaluatePlayerInteractions(
             }
           } else if (pk.kind === 'leaflet') {
             sim.leafletsRead += 1;
-            const body = pk.body && pk.body.length > 0 ? pk.body : pk.text ? [pk.text] : [];
+            const lfBody = pk.body && pk.body.length > 0 ? pk.body : pk.text ? [pk.text] : [];
+            const lfTitle = pk.title ?? '战场空投传单';
+            const lfSummary = pk.summary ?? (pk.text ?? '').slice(0, 42);
             sim.activeNote = {
               entryId: pk.entryId,
               kind: 'leaflet',
-              title: pk.title ?? '战场空投传单',
-              text: pk.text ?? body.join('\n\n'),
-              summary: pk.summary ?? (pk.text ?? '').slice(0, 42),
-              body,
+              title: lfTitle,
+              text: pk.text ?? lfBody.join('\n\n'),
+              summary: lfSummary,
+              body: lfBody,
               faction: pk.faction,
               timer: 11,
               maxTimer: 11,
             };
+            if (lfBody.length > 0) {
+              recordCollectedLeaflet({
+                id: pk.entryId ?? `${pk.faction ?? 'enemies'}:${lfTitle}`,
+                faction: pk.faction ?? 'enemies',
+                title: lfTitle,
+                summary: lfSummary,
+                body: lfBody,
+              });
+            }
           } else if (pk.kind === 'letter') {
             sim.lettersCollected += 1;
             const body = pk.body && pk.body.length > 0 ? pk.body : pk.text ? [pk.text] : [];
@@ -500,6 +511,7 @@ export function evaluatePlayerInteractions(
                 dateLabel: pk.dateLabel ?? '前线来信',
                 summary,
                 body,
+                fallenSoldierName: sender,
               });
             }
             saySoldierLine(player, '收好了……等打完一定替你寄回去。', 3.0, 3);
@@ -511,7 +523,46 @@ export function evaluatePlayerInteractions(
       }
     }
 
-    // Priority 6.34: Field wrench repair on damaged/immobilized friendly armor [E]
+    // Priority 6.34: Field wrench repair on damaged/immobilized friendly armor OR defense fortifications [E]
+    if (!sim.activePrompt && sim.defenseState && (sim.defenseState.phase === 'prep' || sim.defenseState.phase === 'lull')) {
+      const dmgMg = sim.nodes.find(
+        (n) => n.kind === 'mg_nest' && n.faction === 'allies' && n.hp < n.maxHp && Math.abs(n.x - player.x) < 76
+      );
+      if (dmgMg) {
+        sim.activePrompt = {
+          key: 'E',
+          label: `加固重机枪阵地 (${Math.round(dmgMg.hp)}/${dmgMg.maxHp})`,
+          worldX: dmgMg.x,
+          worldY: dmgMg.y - 54,
+        };
+        if (input.interactPressed) {
+          dmgMg.hp = Math.min(dmgMg.maxHp, dmgMg.hp + 95);
+          dmgMg.ammo = Math.min(dmgMg.maxAmmo, dmgMg.ammo + 60);
+          sim.tasksCompleted++;
+          sim.audio.playWrenchClank(dmgMg.x);
+          saySoldierLine(player, '沙袋补齐了，机枪弹药也压满！', 2.4, 2);
+          return res;
+        }
+      }
+      const dmgBag = sim.terrain.obstacles.find(
+        (o) => o.kind === 'sandbag' && o.hp < 180 && Math.abs(o.x - player.x) < 58
+      );
+      if (dmgBag) {
+        sim.activePrompt = {
+          key: 'E',
+          label: '修补掩体沙袋',
+          worldX: dmgBag.x,
+          worldY: dmgBag.y - 32,
+        };
+        if (input.interactPressed) {
+          dmgBag.hp = Math.min(220, dmgBag.hp + 90);
+          sim.tasksCompleted++;
+          sim.audio.playActionConfirm(dmgBag.x);
+          return res;
+        }
+      }
+    }
+
     if (!sim.activePrompt) {
       const brokenVeh = sim.vehicles.find(
         (v) =>

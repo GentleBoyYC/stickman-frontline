@@ -3,6 +3,7 @@ import { BattlefieldAudio } from './audio/soundEngine';
 import { loadSettings, saveSettings } from './core/settings';
 import { perfProbe } from './core/perfProbe';
 import { InputController } from './input/playerInput';
+import { TouchControls } from './input/touchControls';
 import { BattlefieldHUD } from './render/hud';
 import { BattlefieldRenderer } from './render/renderer';
 import { resetTextureCaches } from './render/textures';
@@ -28,6 +29,7 @@ let prologueT = 0;
 let prologuePaused = false;
 const hud = new BattlefieldHUD(hudRoot, initialSettings);
 const inputCtrl = new InputController(canvas);
+const touchCtrl = new TouchControls(hudRoot, canvas, inputCtrl);
 
 inputCtrl.onFirstGesture = () => audio.unlock();
 
@@ -165,6 +167,7 @@ function recoverCanvasWithSoftwareFallback(): void {
   resetTextureCaches();
   attachCanvasListeners(canvas);
   inputCtrl.rebindCanvas(canvas);
+  touchCtrl.rebindCanvas(canvas);
   resize();
   console.warn('[CanvasRecovery] GPU canvas context lost in browser; switched seamlessly to CPU software Canvas2D.');
 }
@@ -304,6 +307,7 @@ function frame(now: number): void {
   if (prof) perfProbe.record('render_total', perfProbe.now() - tRen0);
   const tHud0 = prof ? perfProbe.now() : 0;
   hud.update(sim);
+  touchCtrl.update(sim, !isTitle && !blocked && !isPrologue && !sim.victory && !sim.defeat);
   if (prof) {
     perfProbe.record('hud', perfProbe.now() - tHud0);
     perfProbe.record('frame_total', perfProbe.now() - tFrame0);

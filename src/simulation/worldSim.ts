@@ -28,7 +28,6 @@ import {
 import {
   initDefenseBattlefield,
   plantDefenseMine,
-  startNextDefenseWave,
   stepDefenseMode,
 } from './defenseMode';
 import type {
@@ -76,11 +75,23 @@ import { computeSoldierAI, saySoldierLine } from './ai';
 import {
   LEAFLET_QUOTES,
   LETTER_EXCERPTS,
-  RADIO_BULLETINS,
   VICTORY_CHEER_LINES,
   WITNESS_LOSS_LINES,
 } from './dialogueBank';
 import { WarDirector } from './director';
+import { evaluatePlayerInteractions as resolvePlayerInteractions } from './playerInteractions';
+import {
+  acceptSurrender as resolveAcceptSurrender,
+  callSupportFlare as resolveCallSupportFlare,
+  plantDemolitionCharge as resolvePlantDemolitionCharge,
+  plantHqCharge as resolvePlantHqCharge,
+  repairVehicleStep as resolveRepairVehicleStep,
+  stepArtillery as resolveStepArtillery,
+  stepDemolitionCharges as resolveStepDemolitionCharges,
+  stepEnemyHqDemolition as resolveStepEnemyHqDemolition,
+  stepMines as resolveStepMines,
+  stepSpottersAndLullAmbience as resolveStepSpottersAndLullAmbience,
+} from './tacticalSystems';
 import {
   TUTORIAL_STEPS,
   buildTrainingRangeScene,
@@ -180,8 +191,8 @@ export class WorldSimulation {
   public playerSacrificedAtVictory = false;
   public hqChargeActive = false;
   public hqChargeTimer = 0;
-  private hqChargeBeepTimer = 0;
-  private hqChainBlasts: Array<{ timer: number; x: number; y: number; radius: number }> = [];
+  public hqChargeBeepTimer = 0;
+  public hqChainBlasts: Array<{ timer: number; x: number; y: number; radius: number }> = [];
   private hqAlerted60 = false;
   public hqSmallArmsHintCooldown = 0;
   private readonly seed: number;
@@ -220,16 +231,16 @@ export class WorldSimulation {
   public selectedPlayerRole: SoldierRole = 'assault';
   public roleMenuRequest = false;
   public justUnlockedRedIron = false;
-  private radioBulletinTimer = 40;
-  private harmonicaTimer = 64;
-  private spotterSpawnTimer = 58;
+  public radioBulletinTimer = 40;
+  public harmonicaTimer = 64;
+  public spotterSpawnTimer = 58;
   private nameCursorAllies = 0;
   private nameCursorEnemies = 0;
   public supportCooldown = 0;
   public aiSupportCooldown = 78;
-  private supportBarrageQueue: Array<{ timer: number; x: number; faction: Faction }> = [];
+  public supportBarrageQueue: Array<{ timer: number; x: number; faction: Faction }> = [];
   private villageGiftsGiven = new Set<number>();
-  private nextMiscId = 1;
+  public nextMiscId = 1;
   public convoyDeparted = false;
   private convoyPrepElapsed = 0;
   private convoyAfterGearTimer = 0;
@@ -2177,606 +2188,10 @@ export class WorldSimulation {
     player: Soldier,
     input: PlayerInputState
   ): { healSelf: boolean; healTargetId: number | null; boardVehicleId: number | null } {
-    const res = { healSelf: false, healTargetId: null as number | null, boardVehicleId: null as number | null };
-
-    // Priority 1: Carrying wounded soldier -> drop or deliver to aid station!
-    if (player.carryingSoldierId !== null) {
-      const carried = this.getSoldierById(player.carryingSoldierId);
-      const aidStation = this.nodes.find((n) => n.kind === 'aid_station' && n.faction === 'allies' && Math.abs(n.x - player.x) < 110);
-      this.activePrompt = {
-        key: 'E',
-        label: aidStation ? '送入救护站' : '放下伤员',
-        worldX: player.x,
-        worldY: player.y - 68,
-      };
-      if (input.interactPressed) {
-        if (carried) {
-          carried.carriedBySoldierId = null;
-          carried.x = player.x + player.facing * 20;
-          carried.y = this.terrain.getTerrainY(carried.x);
-          if (aidStation) {
-            carried.downed = false;
-            carried.bleedRate = 0;
-            carried.hp = carried.maxHp;
-            carried.blood = 100;
-            carried.stance = 'stand';
-            carried.speechText = '谢了兄弟，我还能打！';
-            carried.speechTimer = 3.2;
-            this.tasksCompleted++;
-            this.director.addMomentum(24);
-            this.audio.playActionConfirm(player.x);
-          }
-        }
-        player.carryingSoldierId = null;
-      }
-      return res;
-    }
-
-    // Priority 2: Carrying supply crate -> deliver to frontline node / IFV or drop
-    if (player.carryingCrateId !== null) {
-      const crate = this.crates.find((c) => c.id === player.carryingCrateId);
-      const targetNode = this.nodes.find(
-        (n) =>
-          n.faction === 'allies' &&
-          n.x > MAP_ZONES.baseEnd &&
-          (crate?.kind === 'ammo' || crate?.kind === 'medical') &&
-          Math.abs(n.x - player.x) < 105
-      );
-      const targetIfv = this.vehicles.find(
-        (v) => v.faction === 'allies' && !v.destroyed && Math.abs(v.x - player.x) < 145
-      );
-
-      if (crate?.kind === 'fuel' && targetIfv && targetIfv.fuel < targetIfv.maxFuel) {
-        this.activePrompt = {
-          key: 'E',
-          label: `为 ${targetIfv.callsign} 加注燃油 (${Math.round(targetIfv.fuel)}%)`,
-          worldX: targetIfv.x,
-          worldY: targetIfv.y - 72,
-        };
-        if (input.interactPressed) {
-          targetIfv.fuel = targetIfv.maxFuel;
-          this.crates = this.crates.filter((c) => c.id !== crate.id);
-          player.carryingCrateId = null;
-          this.tasksCompleted++;
-          if (this.mode === 'tutorial') this.tutorialFlags.deliveredFuel = true;
-          this.director.addMomentum(16);
-          this.audio.playRefuelGlug(targetIfv.x);
-          saySoldierLine(player, `${targetIfv.callsign} 油箱加满了！`, 2.6, 2);
-        }
-      } else if (crate?.kind === 'shell' && targetIfv && targetIfv.turretAmmo < targetIfv.maxTurretAmmo) {
-        this.activePrompt = {
-          key: 'E',
-          label: `为 ${targetIfv.callsign} 装填${targetIfv.kind === 'tank' ? '120mm主炮弹' : '30mm炮弹'}`,
-          worldX: targetIfv.x,
-          worldY: targetIfv.y - 72,
-        };
-        if (input.interactPressed) {
-          targetIfv.turretAmmo = Math.min(
-            targetIfv.maxTurretAmmo,
-            targetIfv.turretAmmo + (targetIfv.kind === 'tank' ? 10 : 60)
-          );
-          this.crates = this.crates.filter((c) => c.id !== crate.id);
-          player.carryingCrateId = null;
-          this.tasksCompleted++;
-          this.director.addMomentum(18);
-          this.audio.playShellLoadClank(targetIfv.x);
-          saySoldierLine(player, `${targetIfv.callsign} 炮弹装好了！`, 2.6, 2);
-        }
-      } else if (targetNode && crate) {
-        this.activePrompt = {
-          key: 'E',
-          label: `补给 ${targetNode.name}`,
-          worldX: targetNode.x,
-          worldY: targetNode.y - 54,
-        };
-        if (input.interactPressed) {
-          targetNode.ammo = Math.min(targetNode.maxAmmo, targetNode.ammo + 120);
-          targetNode.supplies = Math.min(targetNode.maxSupplies, targetNode.supplies + 80);
-          this.crates = this.crates.filter((c) => c.id !== crate.id);
-          player.carryingCrateId = null;
-          this.tasksCompleted++;
-          this.director.addMomentum(26);
-          this.audio.playActionConfirm(player.x);
-          this.refillSoldierAmmo(player);
-          for (const ally of this.soldiers) {
-            if (ally.alive && !ally.isPlayer && ally.faction === 'allies' && Math.abs(ally.x - targetNode.x) < 280) {
-              saySoldierLine(ally, '弹药箱送到了！兄弟们压上去！', 2.8, 3);
-              break;
-            }
-          }
-        }
-      } else if (targetIfv && crate && (targetIfv.immobilized || targetIfv.hp < targetIfv.maxHp)) {
-        this.activePrompt = {
-          key: 'E',
-          label: '抢修步战车并补充车载弹药',
-          worldX: targetIfv.x,
-          worldY: targetIfv.y - 68,
-        };
-        if (input.interactPressed) {
-          targetIfv.immobilized = false;
-          targetIfv.hp = Math.min(targetIfv.maxHp, targetIfv.hp + 260);
-          targetIfv.turretAmmo = targetIfv.maxTurretAmmo;
-          this.crates = this.crates.filter((c) => c.id !== crate.id);
-          player.carryingCrateId = null;
-          this.tasksCompleted++;
-          this.director.addMomentum(22);
-          this.audio.playActionConfirm(player.x);
-        }
-      } else {
-        this.activePrompt = { key: 'E', label: '放下物资箱', worldX: player.x, worldY: player.y - 64 };
-        if (input.interactPressed && crate) {
-          crate.carriedById = null;
-          crate.vx = player.facing * 60;
-          player.carryingCrateId = null;
-        }
-      }
-      return res;
-    }
-
-    // Priority 2.5: Plant demolition charge on Enemy HQ bunker blast door!
-    const enemyHq = this.getEnemyHq();
-    if (enemyHq && enemyHq.hp > 0 && !this.hqChargeActive && !this.victory && Math.abs(enemyHq.x - player.x) < 165) {
-      this.activePrompt = {
-        key: 'E',
-        label: '安放爆破炸药 (8s 引爆)',
-        worldX: enemyHq.x - 52,
-        worldY: enemyHq.y - 74,
-      };
-      if (input.interactPressed) {
-        this.plantHqCharge();
-        return res;
-      }
-    }
-
-    // Priority 2.6: Accept surrender of nearby enemy soldier kneeling with white flag
-    const surrenderedEnemy = this.soldiers.find(
-      (s) =>
-        s.alive &&
-        s.faction !== player.faction &&
-        s.desertionState === 'surrendered' &&
-        s.inVehicleId === null &&
-        Math.abs(s.x - player.x) < 76
-    );
-    if (surrenderedEnemy) {
-      this.activePrompt = {
-        key: 'E',
-        label: '接受投降（缴械俘虏）',
-        worldX: surrenderedEnemy.x,
-        worldY: surrenderedEnemy.y - 54,
-      };
-      if (input.interactPressed) {
-        this.acceptSurrender(player, surrenderedEnemy);
-        return res;
-      }
-    }
-
-    // Priority 3: Nearby downed/wounded ally -> [F] bandage or [E] carry
-    const woundedAlly = this.soldiers.find(
-      (s) =>
-        s.id !== player.id &&
-        s.alive &&
-        s.faction === 'allies' &&
-        s.inVehicleId === null &&
-        (s.downed || s.bleedRate > 1.2) &&
-        Math.abs(s.x - player.x) < 52
-    );
-    if (woundedAlly) {
-      this.activePrompt = {
-        key: 'F / E',
-        label: woundedAlly.downed ? '包扎伤员 / 背起撤离' : '为战友包扎',
-        worldX: woundedAlly.x,
-        worldY: woundedAlly.y - 42,
-      };
-      if (input.bandagePressed && player.bandages > 0) {
-        res.healTargetId = woundedAlly.id;
-        return res;
-      }
-      if (input.interactPressed && woundedAlly.downed) {
-        player.carryingSoldierId = woundedAlly.id;
-        woundedAlly.carriedBySoldierId = player.id;
-        this.audio.playActionConfirm(player.x);
-        return res;
-      }
-    }
-
-    // Priority 3.5: Nearby Allied Heavy MG Nest -> rebuild if collapsed/damaged OR mount & fire [E]
-    const nearMgNest = this.nodes.find(
-      (n) =>
-        n.faction === 'allies' &&
-        n.kind === 'mg_nest' &&
-        (n.operatorId === null || n.operatorId === player.id) &&
-        Math.abs(n.x - player.x) < 78
-    );
-    if (nearMgNest) {
-      if (nearMgNest.hp <= 0) {
-        this.activePrompt = {
-          key: 'E',
-          label: '重垒沙袋并重建重机枪阵地',
-          worldX: nearMgNest.x,
-          worldY: nearMgNest.y - 44,
-        };
-        if (input.interactPressed) {
-          nearMgNest.hp = nearMgNest.maxHp;
-          nearMgNest.ammo = Math.max(nearMgNest.ammo, 85);
-          this.mgHeat.set(nearMgNest.id, 0);
-          this.tasksCompleted++;
-          this.director.addMomentum(16);
-          this.audio.playDigDirt(nearMgNest.x);
-          this.audio.playActionConfirm(nearMgNest.x);
-          saySoldierLine(player, '机枪阵地修好了，重新架起来！', 2.4, 2);
-          return res;
-        }
-      } else {
-        this.activePrompt = {
-          key: 'E',
-          label: `操作重机枪阵地 (${nearMgNest.ammo}/${nearMgNest.maxAmmo})`,
-          worldX: nearMgNest.x,
-          worldY: nearMgNest.y - 62,
-        };
-        if (input.interactPressed) {
-          nearMgNest.operatorId = player.id;
-          player.operatingNodeId = nearMgNest.id;
-          player.stance = 'crouch';
-          player.vx = 0;
-          this.audio.playActionConfirm(nearMgNest.x);
-          return res;
-        }
-      }
-    }
-
-    // Priority 4: Nearby friendly IFV/Tank -> board [E], hitchhike wave-down, or repair if immobilized
-    const nearIfv = this.vehicles.find(
-      (v) => v.faction === 'allies' && !v.destroyed && Math.abs(v.x - player.x) < 165
-    );
-    if (nearIfv) {
-      if (nearIfv.immobilized) {
-        this.activePrompt = {
-          key: 'E',
-          label: nearIfv.kind === 'tank' ? '抢修受损坦克' : '抢修受损步战车',
-          worldX: nearIfv.x,
-          worldY: nearIfv.y - 72,
-        };
-        if (input.interactPressed) {
-          nearIfv.repairProgress += 0.5;
-          this.audio.playActionConfirm(nearIfv.x);
-          if (nearIfv.repairProgress >= 1) {
-            nearIfv.immobilized = false;
-            nearIfv.hp = Math.min(nearIfv.maxHp, nearIfv.hp + 200);
-            nearIfv.repairProgress = 0;
-            this.tasksCompleted++;
-            this.director.addMomentum(18);
-          }
-        }
-        return res;
-      }
-      const movingFast = Math.abs(nearIfv.vx) > 25;
-      this.activePrompt = {
-        key: 'E',
-        label: movingFast
-          ? `招手拦停并登上 ${nearIfv.callsign}`
-          : `登上 ${nearIfv.callsign} ${nearIfv.kind === 'tank' ? '主战坦克' : '步战车'}`,
-        worldX: nearIfv.x - 45,
-        worldY: nearIfv.y - 100,
-      };
-      if (input.interactPressed) {
-        nearIfv.waitForPlayerTimer = 3.5;
-        res.boardVehicleId = nearIfv.id;
-        return res;
-      }
-    }
-
-    // Priority 5: Nearby supply crate -> pickup [E]
-    const nearCrate = this.crates.find((c) => c.carriedById === null && Math.abs(c.x - player.x) < 48);
-    if (nearCrate) {
-      const labelMap: Record<SupplyCrate['kind'], string> = {
-        ammo: '扛起弹药箱',
-        medical: '扛起医疗物资箱',
-        fortify: '扛起工兵物资箱',
-        fuel: '拎起燃油桶（给战车加油）',
-        shell: '扛起炮弹箱（给战车装弹）',
-      };
-      this.activePrompt = {
-        key: 'E',
-        label: labelMap[nearCrate.kind],
-        worldX: nearCrate.x,
-        worldY: nearCrate.y - 44,
-      };
-      if (input.interactPressed) {
-        nearCrate.carriedById = player.id;
-        player.carryingCrateId = nearCrate.id;
-        this.audio.playActionConfirm(player.x);
-        return res;
-      }
-    }
-
-    // Priority 5.5: Armory gear rack (pick up & inspect equipment, choose combat role!)
-    const nearRack = this.nodes.find(
-      (n) => n.faction === 'allies' && n.kind === 'gear_rack' && Math.abs(n.x - player.x) < 85
-    );
-    if (nearRack) {
-      this.activePrompt = {
-        key: 'E',
-        label: player.gearChecked ? '更换兵种 / 补充弹药装备' : '领取作战装备并选择兵种',
-        worldX: nearRack.x,
-        worldY: nearRack.y - 52,
-      };
-      if (input.interactPressed) {
-        if (!player.gearChecked) {
-          this.applyPlayerRoleLoadout(this.selectedPlayerRole, true);
-        } else {
-          this.refillSoldierAmmo(player);
-          this.audio.playGearCheck(player.x);
-        }
-        this.roleMenuRequest = true;
-        return res;
-      }
-    }
-
-    // Priority 5.8: Fuel Depot -> dispense spare fuel jerrycan
-    const nearFuel = this.nodes.find(
-      (n) => n.faction === 'allies' && n.kind === 'fuel_depot' && Math.abs(n.x - player.x) < 82
-    );
-    if (nearFuel) {
-      this.activePrompt = {
-        key: 'E',
-        label: '提取备用燃油桶',
-        worldX: nearFuel.x,
-        worldY: nearFuel.y - 52,
-      };
-      if (input.interactPressed) {
-        const can = this.spawnCrate('fuel', player.x + player.facing * 12);
-        can.carriedById = player.id;
-        player.carryingCrateId = can.id;
-        this.audio.playActionConfirm(player.x);
-        return res;
-      }
-    }
-
-    // Priority 6: Nearby ammo dump -> resupply, grab shell box, or skip prep/lull in Defense Mode [E]
-    const nearDump = this.nodes.find(
-      (n) => n.faction === 'allies' && n.kind === 'ammo_dump' && n.ammo > 0 && Math.abs(n.x - player.x) < 82
-    );
-    if (nearDump) {
-      const canSkipPrep =
-        this.campaignRoleMode === 'defense' &&
-        this.defenseState !== null &&
-        (this.defenseState.phase === 'prep' || this.defenseState.phase === 'lull');
-      const canGrabShell = !canSkipPrep && nearDump.x < MAP_ZONES.baseEnd;
-      this.activePrompt = {
-        key: 'E',
-        label: canSkipPrep
-          ? '补满弹药并提前迎敌'
-          : canGrabShell
-          ? '搬运炮弹箱 / 补满弹药'
-          : '补充随身弹药与绷带',
-        worldX: nearDump.x,
-        worldY: nearDump.y - 44,
-      };
-      if (input.interactPressed) {
-        this.refillSoldierAmmo(player);
-        if (canSkipPrep) {
-          startNextDefenseWave(this);
-        } else if (canGrabShell) {
-          const box = this.spawnCrate('shell', player.x + player.facing * 14);
-          box.carriedById = player.id;
-          player.carryingCrateId = box.id;
-        }
-        this.audio.playActionConfirm(player.x);
-      }
-    }
-
-    // Priority 6.2: Disarm nearby armed landmine / tripwire [E]
-    if (!this.activePrompt) {
-      const nearMine = this.mines.find((m) => m.armed && m.triggerTimer <= 0 && Math.abs(m.x - player.x) < 48);
-      if (nearMine) {
-        this.activePrompt = {
-          key: 'E',
-          label: nearMine.kind === 'at_mine' ? '拆除反坦克地雷' : '剪断绊线地雷',
-          worldX: nearMine.x,
-          worldY: nearMine.y - 32,
-        };
-        if (input.interactPressed) {
-          nearMine.armed = false;
-          this.tasksCompleted++;
-          this.director.addMomentum(10);
-          this.audio.playActionConfirm(nearMine.x);
-          saySoldierLine(player, nearMine.kind === 'at_mine' ? '反坦克雷拆好了，安全！' : '绊线剪断了！', 2.2, 2);
-          return res;
-        }
-      }
-    }
-
-    // Priority 6.3: Pick up battlefield loot (bandage, ammo_mag, propaganda leaflet, or fallen comrade's letter) [E]
-    if (!this.activePrompt) {
-      const nearLootIdx = this.pickups.findIndex((pk) => Math.abs(pk.x - player.x) < 46);
-      if (nearLootIdx >= 0) {
-        const pk = this.pickups[nearLootIdx];
-        const label =
-          pk.kind === 'bandage'
-            ? '拾取急救绷带 (+1)'
-            : pk.kind === 'ammo_mag'
-            ? '拾取补充弹匣 (+1 弹匣)'
-            : pk.kind === 'leaflet'
-            ? `阅读空投传单 · ${pk.title ?? '阵地告示'}`
-            : `收起${pk.senderName ?? '战友'}未寄出的家书`;
-        this.activePrompt = {
-          key: 'E',
-          label,
-          worldX: pk.x,
-          worldY: pk.y - 28,
-        };
-        if (input.interactPressed) {
-          if (pk.kind === 'bandage') {
-            player.bandages += 1;
-          } else if (pk.kind === 'ammo_mag') {
-            const slot = player.slots[player.activeSlot];
-            if (slot && slot.weaponId !== 'shovel') {
-              slot.reserveAmmo += WEAPON_SPECS[slot.weaponId].magSize;
-            } else {
-              const firstGun = player.slots.find((sl) => sl.weaponId !== 'shovel');
-              if (firstGun) firstGun.reserveAmmo += WEAPON_SPECS[firstGun.weaponId].magSize;
-            }
-          } else if (pk.kind === 'leaflet') {
-            this.leafletsRead += 1;
-            this.activeNote = {
-              title: pk.title ?? '战场空投传单',
-              text: pk.text ?? '',
-              faction: pk.faction,
-              timer: 6.2,
-              maxTimer: 6.2,
-            };
-          } else if (pk.kind === 'letter') {
-            this.lettersCollected += 1;
-            this.activeNote = {
-              title: `${pk.senderName ?? '战友'}未寄出的家书`,
-              text: pk.text ?? '',
-              faction: 'allies',
-              timer: 6.5,
-              maxTimer: 6.5,
-            };
-            saySoldierLine(player, '收好了……等打完一定替你寄回去。', 3.0, 3);
-          }
-          this.pickups.splice(nearLootIdx, 1);
-          this.audio.playActionConfirm(pk.x);
-          return res;
-        }
-      }
-    }
-
-    // Priority 6.34: Field wrench repair on damaged/immobilized friendly armor [E]
-    if (!this.activePrompt) {
-      const brokenVeh = this.vehicles.find(
-        (v) =>
-          v.faction === 'allies' &&
-          !v.destroyed &&
-          (v.immobilized || v.hp < v.maxHp * 0.85) &&
-          Math.abs(v.x - player.x) < v.width * 0.52 + 34
-      );
-      if (brokenVeh) {
-        const pct = Math.round(clamp(brokenVeh.repairProgress, 0, 1) * 100);
-        this.activePrompt = {
-          key: 'E',
-          label: brokenVeh.immobilized ? `扳手抢修履带 (${pct}%)` : `现场抢修装甲 (${pct}%)`,
-          worldX: brokenVeh.x,
-          worldY: brokenVeh.y - 72,
-        };
-        if (input.interactPressed) {
-          this.repairVehicleStep(brokenVeh, player);
-          return res;
-        }
-      }
-    }
-
-    // Priority 6.37: Plant demolition charge (Bangalore / satchel) on barbed wire or tank traps [E]
-    if (!this.activePrompt) {
-      const blockObs = this.terrain.obstacles.find(
-        (o) =>
-          (o.kind === 'wire' || o.kind === 'tank_trap') &&
-          o.hp > 0 &&
-          Math.abs(o.x - player.x) < 58 &&
-          !this.demolitionCharges.some((dc) => dc.obstacleId === o.id)
-      );
-      if (blockObs) {
-        this.activePrompt = {
-          key: 'E',
-          label: blockObs.kind === 'wire' ? '安放爆破筒炸开铁丝网' : '安放炸药破拆拒马',
-          worldX: blockObs.x,
-          worldY: blockObs.y - 36,
-        };
-        if (input.interactPressed) {
-          this.plantDemolitionCharge(blockObs.id, blockObs.x, blockObs.y, player.role);
-          saySoldierLine(
-            player,
-            player.role === 'sapper' ? '工兵快引信安好了！两秒起爆，闪开！' : '炸药安好了！三秒后起爆，往后闪！',
-            2.4,
-            3
-          );
-          return res;
-        }
-      }
-    }
-
-    // Priority 6.4: Request red artillery signal flare beside a living allied officer (restrained, zero HUD skill bar!)
-    if (
-      !this.activePrompt &&
-      this.mode === 'campaign' &&
-      player.x > 13200 &&
-      this.supportCooldown <= 0
-    ) {
-      const nearOfficer = this.soldiers.find(
-        (s) =>
-          s.alive &&
-          !s.isPlayer &&
-          !s.downed &&
-          s.faction === 'allies' &&
-          s.role === 'officer' &&
-          s.inVehicleId === null &&
-          Math.abs(s.x - player.x) < 120
-      );
-      if (nearOfficer) {
-        this.activePrompt = {
-          key: 'E',
-          label: '发射红星信号弹 · 请求炮火支援',
-          worldX: nearOfficer.x,
-          worldY: nearOfficer.y - 68,
-        };
-        if (input.interactPressed) {
-          this.callSupportFlare(nearOfficer, 480);
-          return res;
-        }
-      }
-    }
-
-    // Priority 6.5: Build quick sandbag barricade using the entrenching shovel!
-    const activeWep = player.slots[player.activeSlot]?.weaponId;
-    if (!this.activePrompt && activeWep === 'shovel' && player.onGround && player.digCooldown <= 0) {
-      const buildX = player.x + player.facing * 30;
-      const crowded = this.terrain.obstacles.some(
-        (o) => o.kind === 'sandbag' && Math.abs(o.x - buildX) < 36
-      );
-      if (!crowded) {
-        this.activePrompt = {
-          key: 'E',
-          label: '堆筑简易沙袋掩体',
-          worldX: buildX,
-          worldY: this.terrain.getTerrainY(buildX) - 36,
-        };
-        if (input.interactPressed) {
-          player.digCooldown = 1.6;
-          const by = this.terrain.getTerrainY(buildX);
-          this.terrain.obstacles.push({
-            id: Date.now() % 1000000 + Math.floor(Math.random() * 1000),
-            kind: 'sandbag',
-            x: buildX,
-            y: by,
-            width: 40,
-            height: 22,
-            hp: 260,
-          });
-          // Cap total sandbags so prolonged battles never hurt performance
-          const sandbags = this.terrain.obstacles.filter((o) => o.kind === 'sandbag');
-          if (sandbags.length > 42) {
-            const dropId = sandbags[0].id;
-            this.terrain.obstacles = this.terrain.obstacles.filter((o) => o.id !== dropId);
-          }
-          this.spawnDirtParticles(buildX, by, 10);
-          this.audio.playDigDirt(buildX);
-          this.audio.playActionConfirm(buildX);
-          saySoldierLine(player, '沙袋垒好了，先顶住！', 2.2, 2);
-          return res;
-        }
-      }
-    }
-
-    // Self bandage [F]
-    if (input.bandagePressed && player.bandages > 0 && (player.bleedRate > 0 || player.hp < player.maxHp)) {
-      res.healSelf = true;
-    }
-
-    return res;
+    return resolvePlayerInteractions(this, player, input);
   }
 
-  private refillSoldierAmmo(s: Soldier): void {
+  public refillSoldierAmmo(s: Soldier): void {
     for (const slot of s.slots) {
       const spec = WEAPON_SPECS[slot.weaponId];
       if (spec.category !== 'tool') {
@@ -2801,79 +2216,15 @@ export class WorldSimulation {
   }
 
   private stepArtillery(dt: number): void {
-    const remaining: ArtilleryStrike[] = [];
-    for (const st of this.artilleryStrikes) {
-      st.warningTimer -= dt;
-      if (st.warningTimer <= 0 && !st.fired) {
-        st.fired = true;
-        const gy = this.terrain.getTerrainY(st.x);
-        this.triggerExplosion(st.x, gy - 4, 155, 220, 1.15, true, st.faction, '死于炮击');
-      } else {
-        remaining.push(st);
-      }
-    }
-    this.artilleryStrikes = remaining;
+    resolveStepArtillery(this, dt);
   }
+
   public plantHqCharge(): boolean {
-    const hq = this.getEnemyHq();
-    if (!hq || hq.hp <= 0 || this.hqChargeActive || this.victory) return false;
-    this.hqChargeActive = true;
-    this.hqChargeTimer = 8.0;
-    this.hqChargeBeepTimer = 0.25;
-    this.audio.playActionConfirm(hq.x);
-    this.audio.playDemolitionBeep(hq.x, 0.1);
-    this.events.unshift({
-      id: Date.now() % 100000,
-      title: '炸药已安放 · 8 秒后引爆，立即撤离要塞！',
-      kind: 'supply_critical',
-      x: hq.x,
-      timer: 7.5,
-      duration: 7.5,
-    });
-    // Nearby enemy defenders rally fiercely toward the base in a last-ditch defense
-    for (const enemy of this.soldiers) {
-      if (enemy.alive && enemy.faction === 'enemies' && !enemy.downed && Math.abs(enemy.x - hq.x) < 1200) {
-        enemy.aiAnchorX = hq.x - 160;
-        enemy.desertionState = 'normal';
-        if (Math.random() < 0.45) {
-          saySoldierLine(enemy, '不好！他们安了炸药！拦住他们！', 3.4, 4);
-        }
-      }
-    }
-    return true;
+    return resolvePlantHqCharge(this);
   }
 
   private stepEnemyHqDemolition(dt: number): void {
-    const hq = this.getEnemyHq();
-    if (this.hqChargeActive && hq && hq.hp > 0 && !this.victory) {
-      this.hqChargeTimer -= dt;
-      this.hqChargeBeepTimer -= dt;
-      const urgency = clamp(1 - this.hqChargeTimer / 8.0, 0, 1);
-      if (this.hqChargeBeepTimer <= 0 && this.hqChargeTimer > 0) {
-        this.hqChargeBeepTimer = clamp(0.95 - urgency * 0.72, 0.18, 0.95);
-        this.audio.playDemolitionBeep(hq.x, urgency);
-        this.spawnSparkParticles(hq.x - 42, hq.y - 26, -30, -80, 4);
-      }
-      if (this.hqChargeTimer <= 0) {
-        this.hqChargeActive = false;
-        this.hqChargeTimer = 0;
-        this.triggerExplosion(hq.x - 36, hq.y - 24, 195, 290, 1.35, true, 'allies', '死于要塞爆破冲击');
-        this.damageEnemyHq(Math.max(1100, hq.hp), hq.x);
-      }
-    }
-
-    if (this.hqChainBlasts.length > 0) {
-      const remaining: Array<{ timer: number; x: number; y: number; radius: number }> = [];
-      for (const b of this.hqChainBlasts) {
-        b.timer -= dt;
-        if (b.timer <= 0) {
-          this.triggerExplosion(b.x, b.y, b.radius, 220, 1.2, true, 'allies', '死于要塞殉爆');
-        } else {
-          remaining.push(b);
-        }
-      }
-      this.hqChainBlasts = remaining;
-    }
+    resolveStepEnemyHqDemolition(this, dt);
   }
 
   public spawnDrone(faction: Faction, kind: Drone['kind'], x: number, targetX: number): Drone {
@@ -3041,130 +2392,11 @@ export class WorldSimulation {
   }
 
   public callSupportFlare(caller: Soldier, targetOffset = 460): boolean {
-    if (this.supportCooldown > 0 && caller.isPlayer) return false;
-    this.supportCooldown = 65;
-    const fx = caller.x + caller.facing * 12;
-    const fy = caller.y - 42;
-    this.flares.push({
-      x: fx,
-      y: fy,
-      vx: caller.facing * 115,
-      vy: -135,
-      life: 10.5,
-      maxLife: 10.5,
-      color: '#ff6454',
-      swayPhase: 0,
-      swayAmp: 0.22,
-      smokeTimer: 0,
-    });
-    this.audio.playOfficerWhistle(caller.x, true);
-    saySoldierLine(caller, '红星信号弹上去了！十几秒后炮群覆盖，注意隐蔽！', 3.8, 4);
-    const baseTargetX = clamp(caller.x + targetOffset, 14000, WORLD_WIDTH - 400);
-    for (let i = 0; i < 4; i++) {
-      this.supportBarrageQueue.push({
-        timer: 10.5 + i * 0.9,
-        x: clamp(baseTargetX + (i - 1.5) * 95 + (Math.random() - 0.5) * 40, 14000, WORLD_WIDTH - 360),
-        faction: 'allies',
-      });
-    }
-    // 35% chance red flare betrays position and draws light enemy counter-battery fire!
-    if (Math.random() < 0.35) {
-      for (let i = 0; i < 2; i++) {
-        this.supportBarrageQueue.push({
-          timer: 18.5 + i * 1.4,
-          x: clamp(caller.x + (Math.random() - 0.5) * 260, 13400, WORLD_WIDTH - 600),
-          faction: 'enemies',
-        });
-      }
-    }
-    this.events.unshift({
-      id: Date.now() % 100000,
-      title: '红色信号弹已升空 · 约 11 秒后友军迫击炮覆盖前方阵地',
-      kind: 'artillery',
-      x: baseTargetX,
-      timer: 6.0,
-      duration: 6.0,
-    });
-    return true;
+    return resolveCallSupportFlare(this, caller, targetOffset);
   }
 
   private stepMines(dt: number): void {
-    if (this.mines.length === 0) return;
-    for (let i = 0; i < this.mines.length; i++) {
-      const m = this.mines[i];
-      if (!m.armed) continue;
-      m.y = this.terrain.getTerrainY(m.x);
-
-      if (m.triggerTimer > 0) {
-        m.triggerTimer -= dt;
-        if (m.triggerTimer <= 0) {
-          m.armed = false;
-          this.triggerExplosion(
-            m.x,
-            m.y - 4,
-            m.kind === 'at_mine' ? 112 : 82,
-            m.kind === 'at_mine' ? 290 : 190,
-            1.25,
-            true,
-            m.faction,
-            m.kind === 'at_mine' ? '触雷身亡' : '触发绊雷身亡'
-          );
-        }
-        continue;
-      }
-
-      // 1. Armored vehicle driving over AT mine (immobilizes tank tracks & blasts IFV!)
-      if (m.kind === 'at_mine') {
-        let vehHit = false;
-        for (const v of this.vehicles) {
-          if (v.destroyed || Math.abs(v.x - m.x) > 34) continue;
-          if (v.faction === m.faction) continue;
-          vehHit = true;
-          v.immobilized = true;
-          v.hp -= v.kind === 'tank' ? 320 : 280;
-          m.armed = false;
-          this.triggerExplosion(m.x, m.y - 4, 118, 280, 1.25, true, m.faction, '触雷身亡');
-          this.events.unshift({
-            id: Date.now() % 100000,
-            title: `${v.callsign} 压到反坦克地雷 · 履带断裂停驶！`,
-            kind: 'ifv_damaged',
-            x: v.x,
-            timer: 6.5,
-            duration: 6.5,
-          });
-          if (v.hp <= 0) {
-            v.destroyed = true;
-            if (v.faction === 'enemies') this.enemyVehiclesDestroyed++;
-          }
-          break;
-        }
-        if (vehHit) continue;
-      }
-
-      // 2. Infantry triggering AP tripwire OR AT mine (both can kill soldiers!)
-      for (const s of this.soldiers) {
-        if (!s.alive || s.inVehicleId !== null || s.downed) continue;
-        if (Math.abs(s.x - m.x) > (m.kind === 'at_mine' ? 18 : 15) || Math.abs(s.y - m.y) > 16) continue;
-        // Friendly troops recognize own faction's marked mines when calm/moving slowly; careless sprinting or enemies trigger!
-        if (s.faction === m.faction && Math.abs(s.vx) < 90) continue;
-        // Crouching slowly avoids snapping high tripwire if careful; running/walking upright triggers it!
-        if (m.kind === 'ap_tripwire' && s.stance === 'prone') continue;
-        // Calm AI riflemen/officers occasionally spot & disarm enemy mines safely right at their feet
-        if (!s.isPlayer && s.suppression < 0.35 && this.director.battlePhase === 'lull' && (s.role === 'rifleman' || s.role === 'officer')) {
-          m.disarmProgress += dt * 1.4;
-          if (m.disarmProgress >= 1) {
-            m.armed = false;
-            this.audio.playActionConfirm(m.x);
-            saySoldierLine(s, m.kind === 'at_mine' ? '小心脚下！地雷我拆掉了。' : '前方绊雷，我剪了！', 2.4, 2);
-          }
-          continue;
-        }
-        m.triggerTimer = 0.14;
-        this.audio.playEmptyClick(m.x);
-        break;
-      }
-    }
-    compactInPlace(this.mines, (m) => m.armed);
+    resolveStepMines(this, dt);
   }
 
   public handleSoldierFatality(s: Soldier): void {
@@ -3284,141 +2516,19 @@ export class WorldSimulation {
   }
 
   public repairVehicleStep(v: Vehicle, mechanic: Soldier): boolean {
-    if (v.destroyed || (!v.immobilized && v.hp >= v.maxHp * 0.99)) return false;
-    const stepGain = mechanic.role === 'sapper' ? 0.55 : 0.34;
-    v.repairProgress = clamp(v.repairProgress + stepGain, 0, 1);
-    this.audio.playWrenchClank(v.x);
-    this.spawnSparkParticles(v.x, v.y - 12, (Math.random() - 0.5) * 90, -110, 7);
-    if (v.repairProgress >= 1) {
-      v.repairProgress = 0;
-      v.immobilized = false;
-      v.hp = Math.min(v.maxHp, v.hp + v.maxHp * 0.45);
-      this.tasksCompleted++;
-      this.director.addMomentum(16);
-      this.audio.playActionConfirm(v.x);
-      saySoldierLine(mechanic, `${v.callsign} 修好了，履带能转了！`, 2.6, 3);
-      return true;
-    }
-    return false;
+    return resolveRepairVehicleStep(this, v, mechanic);
   }
 
   public plantDemolitionCharge(obstacleId: number, x: number, y: number, planterRole?: SoldierRole): DemolitionCharge {
-    const fuse = planterRole === 'sapper' ? 2.2 : 3.0;
-    const dc: DemolitionCharge = {
-      id: this.nextMiscId++,
-      obstacleId,
-      x,
-      y,
-      timer: fuse,
-      maxTimer: fuse,
-    };
-    this.demolitionCharges.push(dc);
-    this.audio.playActionConfirm(x);
-    this.audio.playDemolitionBeep(x, 0.2);
-    return dc;
+    return resolvePlantDemolitionCharge(this, obstacleId, x, y, planterRole);
   }
 
   private stepDemolitionCharges(dt: number): void {
-    if (this.demolitionCharges.length === 0) return;
-    let write = 0;
-    for (let i = 0; i < this.demolitionCharges.length; i++) {
-      const dc = this.demolitionCharges[i];
-      const prevSec = Math.ceil(dc.timer);
-      dc.timer -= dt;
-      if (dc.timer > 0 && Math.ceil(dc.timer) < prevSec) {
-        this.audio.playDemolitionBeep(dc.x, 1 - dc.timer / dc.maxTimer);
-        this.spawnSparkParticles(dc.x, dc.y - 6, 0, -65, 3);
-      }
-      if (dc.timer <= 0) {
-        const obsIdx = this.terrain.obstacles.findIndex((o) => o.id === dc.obstacleId);
-        if (obsIdx >= 0) this.terrain.obstacles.splice(obsIdx, 1);
-        this.triggerExplosion(dc.x, dc.y - 4, 88, 175, 0.9, false, 'allies', '死于爆破冲击');
-        this.tasksCompleted++;
-        this.director.addMomentum(8);
-      } else {
-        this.demolitionCharges[write++] = dc;
-      }
-    }
-    this.demolitionCharges.length = write;
+    resolveStepDemolitionCharges(this, dt);
   }
 
   private stepSpottersAndLullAmbience(player: Soldier | undefined, dt: number): void {
-    if (this.mode !== 'campaign' || this.victory || this.defeat) return;
-
-    // 1. Enemy Artillery Spotter targeting glint + cancelable barrage!
-    let hasSpotter = false;
-    for (const s of this.soldiers) {
-      if (!s.alive || !s.isSpotter || s.faction !== 'enemies' || s.downed) continue;
-      hasSpotter = true;
-      const targetX = player?.alive && Math.abs(player.x - s.x) < 1050 ? player.x : null;
-      if (targetX !== null && s.suppression < 0.58) {
-        s.spotterTimer = (s.spotterTimer ?? 14) - dt;
-        // Brief bright binocular lens glint during final 3.2s telegraph window!
-        s.spotterGlint = s.spotterTimer < 3.2 ? clamp(1 - Math.abs(Math.sin(this.time * 9)) * 0.4, 0, 1) : 0;
-        if (s.spotterTimer <= 0) {
-          s.spotterTimer = 26;
-          s.spotterGlint = 0;
-          saySoldierLine(s, '坐标已标定，炮火覆盖！', 2.4, 3);
-          for (let k = 0; k < 2; k++) {
-            this.artilleryStrikes.push({
-              x: clamp(targetX + (k === 0 ? -48 : 54) + (Math.random() - 0.5) * 40, 13400, WORLD_WIDTH - 400),
-              warningTimer: 2.35 + k * 0.75,
-              totalWarning: 2.35 + k * 0.75,
-              faction: 'enemies',
-              fired: false,
-            });
-          }
-          this.audio.playShellWhistle(targetX);
-        }
-      } else {
-        s.spotterGlint = 0;
-      }
-    }
-    if (!hasSpotter && this.campaignRoleMode === 'offense' && this.director.frontlineX > 26000) {
-      this.spotterSpawnTimer -= dt;
-      if (this.spotterSpawnTimer <= 0) {
-        this.spotterSpawnTimer = 78;
-        const sx = clamp(this.director.frontlineX + 820, 29000, WORLD_WIDTH - 1200);
-        if (!player || Math.abs(sx - player.x) > 1200) {
-          const sp = this.spawnSoldier('enemies', 'sniper', sx, undefined, false, 102);
-          sp.isSpotter = true;
-          sp.spotterTimer = 15;
-          sp.spotterGlint = 0;
-        }
-      }
-    }
-
-    // 2. Quiet Lull Radio Bulletin & Rare Distant Harmonica across the rainy trenches!
-    if (this.director.battlePhase === 'lull' && player?.alive && player.x > 13200) {
-      this.radioBulletinTimer -= dt;
-      if (this.radioBulletinTimer <= 0) {
-        this.radioBulletinTimer = 58 + Math.random() * 28;
-        const msg = RADIO_BULLETINS[Math.floor(Math.random() * RADIO_BULLETINS.length)];
-        this.audio.playRadioChatter();
-        this.events.unshift({
-          id: Date.now() % 100000,
-          title: msg,
-          kind: 'supply_critical',
-          x: player.x,
-          timer: 6.0,
-          duration: 6.0,
-        });
-      }
-      if (this.artilleryStrikes.length === 0) {
-        this.harmonicaTimer -= dt;
-        if (this.harmonicaTimer <= 0) {
-          this.harmonicaTimer = 95 + Math.random() * 45;
-          const harmX = this.director.frontlineX + 260;
-          this.audio.playDistantHarmonica(harmX);
-          const nearAlly = this.soldiers.find(
-            (a) => a.alive && !a.isPlayer && a.faction === 'allies' && !a.downed && Math.abs(a.x - player.x) < 260
-          );
-          if (nearAlly) {
-            saySoldierLine(nearAlly, '……听见没？对面战壕有人在吹口琴。', 3.6, 2);
-          }
-        }
-      }
-    }
+    resolveStepSpottersAndLullAmbience(this, player, dt);
   }
 
   public getSquadSurvivorCount(): number {
@@ -3528,51 +2638,7 @@ export class WorldSimulation {
   }
 
   public acceptSurrender(captor: Soldier, captive: Soldier): void {
-    if (!captive.alive || captive.desertionState !== 'surrendered' || captor.faction === captive.faction) return;
-    captive.desertionState = 'captured';
-    captive.capturedByFaction = captor.faction;
-    captive.escortById = captor.id;
-    captive.slots = [];
-    captive.downed = false;
-    captive.stance = 'stand';
-    captive.executionWarningTimer = undefined;
-    captive.executionTargetId = null;
-    const marchDir: 1 | -1 = captor.faction === 'allies' ? -1 : 1;
-    captive.facing = marchDir;
-    captive.aimAngle = marchDir === 1 ? 0 : Math.PI;
-    captive.aiBarkTimer = 4.5;
-
-    const captorLines =
-      captor.faction === 'allies'
-        ? ['放下武器，跟我走！', '举手！带回后方！', '别动，你现在是俘虏！']
-        : ['滚后面去，别耍花样！', '手举高！往我们营地走！', '算你识相，快走！'];
-    const captiveLines = ['别开枪，我配合！', '谢谢你不杀我……', '我投降了，我跟着走……'];
-    saySoldierLine(captor, captorLines[(captor.id + captive.id) % captorLines.length], 2.8, 4);
-    saySoldierLine(captive, captiveLines[captive.id % captiveLines.length], 2.8, 4);
-    this.audio.playActionConfirm(captive.x);
-
-    if (captor.faction === 'allies') {
-      this.tasksCompleted++;
-      this.director.addMomentum(16);
-      this.events.unshift({
-        id: Date.now() % 100000 + captive.id,
-        title: `接受了一名敌军投降（正在押往我方后方）`,
-        kind: 'supply_critical',
-        x: captive.x,
-        timer: 4.5,
-        duration: 4.5,
-      });
-    } else {
-      this.director.addMomentum(-12);
-      this.events.unshift({
-        id: Date.now() % 100000 + captive.id,
-        title: `一名友军向敌军投降被俘`,
-        kind: 'supply_critical',
-        x: captive.x,
-        timer: 4.5,
-        duration: 4.5,
-      });
-    }
+    resolveAcceptSurrender(this, captor, captive);
   }
 
   public findCrosshairTargetedDeserter(mouseWorldX: number, mouseWorldY: number, shooterFaction: Faction): number | null {

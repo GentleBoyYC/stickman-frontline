@@ -40,7 +40,7 @@ const html = `<!doctype html>
   <canvas id="stage"></canvas>
   <div class="top-bar" id="top-bar">
     <span class="tag" id="act-label">序章 · 灰石档案</span>
-    <a class="link" href="/">返回游戏</a>
+    <a class="link" href="./">返回游戏</a>
   </div>
   <div class="bar" id="controls">
     <button id="btn-play">暂停</button>

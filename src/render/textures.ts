@@ -10,9 +10,9 @@ export type SoftSpriteKey =
   | 'glow_warm';
 
 const TEXTURE_URLS: Partial<Record<HybridTextureKey, string>> = {
-  mud: '/textures/mud_strata.jpg',
-  masonry: '/textures/weathered_masonry.jpg',
-  armor: '/textures/armor_plate.jpg',
+  mud: 'textures/mud_strata.jpg',
+  masonry: 'textures/weathered_masonry.jpg',
+  armor: 'textures/armor_plate.jpg',
 };
 
 // Target pre-baked tile dimensions (1:1 integer pixel blit, zero per-frame DOMMatrix resampling!)

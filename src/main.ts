@@ -1,5 +1,6 @@
 import './style.css';
 import { BattlefieldAudio } from './audio/soundEngine';
+import { onFullscreenChange } from './core/fullscreen';
 import { loadSettings, saveSettings } from './core/settings';
 import { perfProbe } from './core/perfProbe';
 import { InputController } from './input/playerInput';
@@ -173,6 +174,10 @@ function recoverCanvasWithSoftwareFallback(): void {
 }
 
 window.addEventListener('resize', resize);
+onFullscreenChange(() => {
+  resize();
+  window.setTimeout(resize, 120);
+});
 attachCanvasListeners(canvas);
 resize();
 

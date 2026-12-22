@@ -1,0 +1,19 @@
+{
+  "name": "火柴人战线：泥泞与硝烟",
+  "short_name": "火柴人战线",
+  "description": "绵延战线与冷雨之间的横版战争火柴人游戏",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d1114",
+  "theme_color": "#0d1114",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' fill='%23161b1f'/%3E%3Cpath d='M36 114a60 60 0 0 1 120 0z' fill='%2357694a'/%3E%3Crect x='24' y='114' width='144' height='18' fill='%23e8dec8'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

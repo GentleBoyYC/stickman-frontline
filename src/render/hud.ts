@@ -2,6 +2,13 @@ import { SECTORS, WEAPON_SPECS, WORLD_WIDTH } from '../core/constants';
 import { clamp } from '../core/math';
 import { loadCampaignProgress } from '../core/campaignProgress';
 import { loadCheckpoint, CHECKPOINT_MILESTONES, type CampaignCheckpoint } from '../core/checkpoint';
+import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  onFullscreenChange,
+  toggleFullscreen,
+  tryEnterFullscreen,
+} from '../core/fullscreen';
 import { loadMemorialWall } from '../core/memorialWall';
 import {
   loadCollectedLeaflets,
@@ -48,6 +55,7 @@ export class BattlefieldHUD {
   private archiveTab: 'wall' | 'letters' | 'leaflets' = 'wall';
   private roleVisible = false;
   private noteExpanded = false;
+  private readonly isTouchCapable: boolean;
   private lastNoteKey = '';
   private currentNoteData: {
     kind: 'letter' | 'leaflet';
@@ -130,6 +138,10 @@ export class BattlefieldHUD {
     this.root = root;
     this.settings = { ...initialSettings };
     this.controlsVisible = initialSettings.showKeyHints;
+    this.isTouchCapable =
+      typeof window !== 'undefined' &&
+      (('ontouchstart' in window && navigator.maxTouchPoints > 0) ||
+        (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches));
 
     this.root.innerHTML = `
       <div class="hud-top-bar" id="hud-top-bar">
@@ -150,9 +162,10 @@ export class BattlefieldHUD {
           <span class="front-flag front-flag-right" id="front-flag-right" title="${FACTION_META.enemies.name}">${getNationalFlagSvg('enemies', 20, 13)}</span>
         </div>
         <div class="hud-top-actions">
-          <button class="hud-btn-mini" id="btn-hud-mute" title="静音切换">音效: 开</button>
-          <button class="hud-btn-mini" id="btn-hud-settings" title="设置">设置</button>
-          <button class="hud-btn-mini" id="btn-hud-menu" title="菜单 (Esc)">菜单</button>
+          <button type="button" class="hud-btn-mini" id="btn-hud-fullscreen" title="全屏切换">全屏</button>
+          <button type="button" class="hud-btn-mini" id="btn-hud-mute" title="静音切换">音效: 开</button>
+          <button type="button" class="hud-btn-mini" id="btn-hud-settings" title="设置">设置</button>
+          <button type="button" class="hud-btn-mini" id="btn-hud-menu" title="菜单 (Esc)">菜单</button>
         </div>
       </div>
 
@@ -244,6 +257,7 @@ export class BattlefieldHUD {
             <button class="btn-menu-item" id="btn-open-archive">灰石档案</button>
             <button class="btn-menu-item" id="btn-menu-training">训练</button>
             <button class="btn-menu-item" id="btn-open-settings">设置</button>
+            <button class="btn-menu-item" id="btn-menu-fullscreen">全屏显示</button>
           </div>
 
           <div class="menu-stack hidden" id="menu-chapter-panel">
@@ -271,6 +285,7 @@ export class BattlefieldHUD {
 
       <div class="overlay-modal hidden" id="pause-overlay">
         <div class="modal-card">
+          <button type="button" class="modal-close-x" id="btn-pause-close-x" aria-label="关闭">×</button>
           <h2 class="modal-title">暂停菜单</h2>
           <div class="menu-stack">
             <button class="btn-menu-primary" id="btn-pause-resume">继续</button>
@@ -283,53 +298,62 @@ export class BattlefieldHUD {
 
       <div class="overlay-modal hidden" id="settings-overlay">
         <div class="modal-card settings-card">
+          <button type="button" class="modal-close-x" id="btn-settings-close-x" aria-label="关闭">×</button>
           <h2 class="modal-title">设置</h2>
-          <div class="setting-row">
-            <span>主音量</span>
-            <div class="setting-control">
-              <input type="range" id="set-volume" min="0" max="100" step="1" />
-              <span class="setting-val" id="set-volume-val">65%</span>
+          <div class="settings-grid">
+            <div class="setting-row">
+              <span>主音量</span>
+              <div class="setting-control">
+                <input type="range" id="set-volume" min="0" max="100" step="1" />
+                <span class="setting-val" id="set-volume-val">65%</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>静音</span>
+              <button type="button" class="toggle-btn" id="set-mute">关</button>
+            </div>
+            <div class="setting-row">
+              <span>行军军歌</span>
+              <button type="button" class="toggle-btn" id="set-music">开</button>
+            </div>
+            <div class="setting-row">
+              <span>屏幕震动</span>
+              <div class="setting-control">
+                <input type="range" id="set-shake" min="0" max="150" step="5" />
+                <span class="setting-val" id="set-shake-val">100%</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>操作提示条</span>
+              <button type="button" class="toggle-btn" id="set-hints">开</button>
+            </div>
+            <div class="setting-row">
+              <span>流血与断肢效果</span>
+              <button type="button" class="toggle-btn" id="set-gore">开</button>
+            </div>
+            <div class="setting-row">
+              <span>画质档位</span>
+              <button type="button" class="toggle-btn active" id="set-quality">高</button>
+            </div>
+            <div class="setting-row">
+              <span>渲染分辨率</span>
+              <button type="button" class="toggle-btn active" id="set-render-scale">原生</button>
+            </div>
+            <div class="setting-row">
+              <span>全屏显示</span>
+              <button type="button" class="toggle-btn" id="set-fullscreen">开启</button>
             </div>
           </div>
-          <div class="setting-row">
-            <span>静音</span>
-            <button class="toggle-btn" id="set-mute">关</button>
-          </div>
-          <div class="setting-row">
-            <span>行军军歌</span>
-            <button class="toggle-btn" id="set-music">开</button>
-          </div>
-          <div class="setting-row">
-            <span>屏幕震动</span>
-            <div class="setting-control">
-              <input type="range" id="set-shake" min="0" max="150" step="5" />
-              <span class="setting-val" id="set-shake-val">100%</span>
-            </div>
-          </div>
-          <div class="setting-row">
-            <span>操作提示条</span>
-            <button class="toggle-btn" id="set-hints">开</button>
-          </div>
-          <div class="setting-row">
-            <span>流血与断肢效果</span>
-            <button class="toggle-btn" id="set-gore">开</button>
-          </div>
-          <div class="setting-row">
-            <span>画质档位</span>
-            <button class="toggle-btn active" id="set-quality">高</button>
-          </div>
-          <div class="setting-row">
-            <span>渲染分辨率</span>
-            <button class="toggle-btn active" id="set-render-scale">原生</button>
-          </div>
+          <div class="settings-hint hidden" id="set-fullscreen-hint">当前浏览器不支持网页全屏，请点「分享 → 添加到主屏幕」后打开体验全屏。</div>
           <div class="modal-footer">
-            <button class="btn-start" id="btn-settings-close">完成</button>
+            <button type="button" class="btn-start" id="btn-settings-close">完成</button>
           </div>
         </div>
       </div>
 
       <div class="overlay-modal hidden" id="archive-overlay">
         <div class="modal-card archive-card">
+          <button type="button" class="modal-close-x" id="btn-archive-close-x" aria-label="关闭">×</button>
           <h2 class="modal-title">灰石档案 · 双国与纪念墙</h2>
           <div class="archive-nations">
             <div class="archive-nation-card">
@@ -402,6 +426,7 @@ export class BattlefieldHUD {
 
       <div class="overlay-modal hidden" id="role-overlay">
         <div class="modal-card role-card-modal">
+          <button type="button" class="modal-close-x" id="btn-role-close-x" aria-label="关闭">×</button>
           <h2 class="modal-title">军械棚 · 选择作战兵种</h2>
           <div class="role-grid" id="role-grid">
             <button type="button" class="role-pick" data-role="assault">
@@ -564,6 +589,7 @@ export class BattlefieldHUD {
       this.root.querySelector('#menu-rediron-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
+      if (this.isTouchCapable) void tryEnterFullscreen();
       cb.onStartMode(mode, nation, roleMode, mapTheme);
     };
 
@@ -609,6 +635,7 @@ export class BattlefieldHUD {
       this.root.querySelector('#settings-overlay')?.classList.add('hidden');
       this.root.querySelector('#victory-overlay')?.classList.add('hidden');
       this.root.querySelector('#role-overlay')?.classList.add('hidden');
+      if (this.isTouchCapable) void tryEnterFullscreen();
       cb.onContinueCheckpoint(cp);
     });
     this.root.querySelector('#btn-menu-chapters')?.addEventListener('click', () => {
@@ -633,6 +660,7 @@ export class BattlefieldHUD {
       this.root.querySelector('#title-overlay')?.classList.add('hidden');
       this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
+      if (this.isTouchCapable) void tryEnterFullscreen();
       cb.onContinueCheckpoint({
         sectorId: m.id,
         sectorName: m.name,
@@ -676,9 +704,14 @@ export class BattlefieldHUD {
       this.roleVisible = false;
       this.root.querySelector('#role-overlay')?.classList.add('hidden');
     });
-    this.root.querySelector('#btn-role-close')?.addEventListener('click', () => {
+    const closeRole = () => {
       this.roleVisible = false;
       this.root.querySelector('#role-overlay')?.classList.add('hidden');
+    };
+    this.root.querySelector('#btn-role-close')?.addEventListener('click', closeRole);
+    this.root.querySelector('#btn-role-close-x')?.addEventListener('click', closeRole);
+    this.root.querySelector('#role-overlay')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeRole();
     });
     this.root.querySelector('#btn-mode-range')?.addEventListener('click', () => launchMode('training_range'));
     this.root.querySelector('#btn-mode-tutorial')?.addEventListener('click', () => launchMode('tutorial'));
@@ -853,9 +886,14 @@ export class BattlefieldHUD {
     this.root.querySelector('#note-modal')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) closeExpandedNote();
     });
-    this.root.querySelector('#btn-archive-close')?.addEventListener('click', () => {
+    const closeArchive = () => {
       this.archiveVisible = false;
       this.root.querySelector('#archive-overlay')?.classList.add('hidden');
+    };
+    this.root.querySelector('#btn-archive-close')?.addEventListener('click', closeArchive);
+    this.root.querySelector('#btn-archive-close-x')?.addEventListener('click', closeArchive);
+    this.root.querySelector('#archive-overlay')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeArchive();
     });
     this.root.querySelector('#btn-prologue-skip')?.addEventListener('click', closePrologue);
     this.root.querySelector('#btn-prologue-end-menu')?.addEventListener('click', closePrologue);
@@ -903,13 +941,34 @@ export class BattlefieldHUD {
       this.syncSettingsControls();
       this.root.querySelector('#settings-overlay')?.classList.remove('hidden');
     };
+    const closeSettings = () => {
+      this.settingsVisible = false;
+      this.root.querySelector('#settings-overlay')?.classList.add('hidden');
+    };
     this.root.querySelector('#btn-open-settings')?.addEventListener('click', openSettings);
     this.root.querySelector('#btn-hud-settings')?.addEventListener('click', openSettings);
     this.root.querySelector('#btn-pause-settings')?.addEventListener('click', openSettings);
-    this.root.querySelector('#btn-settings-close')?.addEventListener('click', () => {
-      this.settingsVisible = false;
-      this.root.querySelector('#settings-overlay')?.classList.add('hidden');
+    this.root.querySelector('#btn-settings-close')?.addEventListener('click', closeSettings);
+    this.root.querySelector('#btn-settings-close-x')?.addEventListener('click', closeSettings);
+    this.root.querySelector('#settings-overlay')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeSettings();
     });
+
+    // Fullscreen buttons (main menu, top HUD, settings)
+    const handleFullscreenToggle = () => {
+      if (!isFullscreenSupported()) {
+        const hint = this.root.querySelector('#set-fullscreen-hint');
+        hint?.classList.remove('hidden');
+        this.syncFullscreenButtons();
+        return;
+      }
+      void toggleFullscreen().then(() => this.syncFullscreenButtons());
+    };
+    this.root.querySelector('#btn-hud-fullscreen')?.addEventListener('click', handleFullscreenToggle);
+    this.root.querySelector('#btn-menu-fullscreen')?.addEventListener('click', handleFullscreenToggle);
+    this.root.querySelector('#set-fullscreen')?.addEventListener('click', handleFullscreenToggle);
+    onFullscreenChange(() => this.syncFullscreenButtons());
+    this.syncFullscreenButtons();
 
     // Settings inputs
     const volInput = this.root.querySelector('#set-volume') as HTMLInputElement | null;
@@ -961,6 +1020,10 @@ export class BattlefieldHUD {
     };
     this.root.querySelector('#btn-hud-menu')?.addEventListener('click', () => togglePause(!this.pauseVisible));
     this.root.querySelector('#btn-pause-resume')?.addEventListener('click', () => togglePause(false));
+    this.root.querySelector('#btn-pause-close-x')?.addEventListener('click', () => togglePause(false));
+    this.root.querySelector('#pause-overlay')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) togglePause(false);
+    });
     this.root.querySelector('#btn-pause-restart')?.addEventListener('click', () => {
       togglePause(false);
       this.lastSlotsKey = '';
@@ -970,13 +1033,20 @@ export class BattlefieldHUD {
       this.titleVisible = true;
       this.pauseVisible = false;
       this.settingsVisible = false;
+      this.archiveVisible = false;
+      this.noteExpanded = false;
       this.trainingMenuOpen = false;
+      this.chapterMenuOpen = false;
       this.root.querySelector('#pause-overlay')?.classList.add('hidden');
       this.root.querySelector('#settings-overlay')?.classList.add('hidden');
+      this.root.querySelector('#archive-overlay')?.classList.add('hidden');
+      this.root.querySelector('#note-modal')?.classList.add('hidden');
+      this.root.querySelector('#note-toast')?.classList.add('hidden');
       this.root.querySelector('#victory-overlay')?.classList.add('hidden');
       this.root.querySelector('#death-overlay')?.classList.add('hidden');
       this.root.querySelector('#menu-training-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-rediron-panel')?.classList.add('hidden');
+      this.root.querySelector('#menu-chapter-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
       this.redIronMenuOpen = false;
       this.root.querySelector('#title-overlay')?.classList.remove('hidden');
@@ -1012,13 +1082,14 @@ export class BattlefieldHUD {
       }
     });
 
-    // Clickable weapon slot pills (handy in Training Range with 8 weapons!)
+    // Clickable weapon slot pills (handy in Training Range with 8 weapons & mobile touch!)
     this.root.querySelector('#hud-slots')?.addEventListener('click', (e) => {
       const target = (e.target as HTMLElement | null)?.closest('[data-slot]') as HTMLElement | null;
       if (!target) return;
       const idx = Number(target.dataset.slot);
       if (Number.isFinite(idx) && this.callbacks) {
         this.callbacks.onSelectWeaponSlot(idx);
+        this.lastSlotsKey = '';
       }
     });
 
@@ -1124,6 +1195,31 @@ export class BattlefieldHUD {
     if (hudMute) hudMute.textContent = this.settings.muted ? '音效: 关' : '音效: 开';
     const proMute = this.dom.prologueMuteBtn;
     if (proMute) proMute.textContent = this.settings.muted ? '声音: 关' : '声音: 开';
+    this.syncFullscreenButtons();
+  }
+
+  private syncFullscreenButtons(): void {
+    const supported = isFullscreenSupported();
+    const active = isFullscreenActive();
+    const hudBtn = this.root.querySelector('#btn-hud-fullscreen') as HTMLButtonElement | null;
+    if (hudBtn) {
+      hudBtn.textContent = active ? '退全屏' : '全屏';
+      hudBtn.classList.toggle('hidden', !supported && !active);
+    }
+    const menuBtn = this.root.querySelector('#btn-menu-fullscreen') as HTMLButtonElement | null;
+    if (menuBtn) {
+      menuBtn.textContent = !supported ? '全屏（添加到主屏幕）' : active ? '退出全屏' : '全屏显示';
+      menuBtn.classList.toggle('btn-menu-locked', !supported);
+    }
+    const setBtn = this.root.querySelector('#set-fullscreen') as HTMLButtonElement | null;
+    if (setBtn) {
+      setBtn.textContent = !supported ? '不支持' : active ? '退出' : '开启';
+      setBtn.classList.toggle('active', active);
+    }
+    const hint = this.root.querySelector('#set-fullscreen-hint');
+    if (hint) {
+      hint.classList.toggle('hidden', supported);
+    }
   }
 
   private syncCheckpointButton(): void {

@@ -11,7 +11,8 @@ export function drawSoldier(
   healingPatient?: Soldier,
   lightRim?: { dir: number; strength: number },
   playerNation: PlayerNation = 'qingyuan',
-  mapTheme: MapTheme = 'rain'
+  mapTheme: MapTheme = 'rain',
+  time = 0
 ): void {
     const p = s.pose;
     if (
@@ -165,6 +166,23 @@ export function drawSoldier(
       ctx.beginPath();
       ctx.arc(p.head.x, p.head.y - 1.3, 5.8, Math.PI * 1.18, Math.PI * 1.66);
       ctx.stroke();
+    }
+
+    // Subtle exhaled white breath mist puffs in freezing winter weather
+    if (theme.entities.breathMistEnabled && s.alive && !s.boarding && s.inVehicleId === null) {
+      const cycle = (time * 0.42 + s.id * 0.37) % 1;
+      if (cycle < 0.62) {
+        const u = cycle / 0.62;
+        const bx = p.head.x + s.facing * (5.5 + u * 11);
+        const by = p.head.y + 1 - u * 6.5;
+        ctx.save();
+        ctx.globalAlpha = (1 - u) * Math.sin(u * Math.PI);
+        ctx.fillStyle = theme.entities.breathMistColor;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 2.2 + u * 4.4, 1.5 + u * 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     // Dynamic fire/flare rim-light silhouette accent along the lit flank of the soldier

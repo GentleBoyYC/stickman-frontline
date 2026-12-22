@@ -175,8 +175,98 @@ export const RAIN_THEME: MapThemeConfig = {
   },
 };
 
+export const WINTER_THEME: MapThemeConfig = {
+  id: 'winter',
+  sky: {
+    baseToVillage: { top: [78, 94, 110], mid: [142, 158, 172], bot: [204, 214, 222] },
+    midCorridor: { top: [68, 84, 100], mid: [128, 146, 160], bot: [192, 204, 214] },
+    frontlineToCitadel: { top: [54, 68, 84], mid: [106, 122, 136], bot: [168, 182, 194] },
+    bottomHex: '#252a30',
+    backlightStops: [
+      [0, 'rgba(236, 246, 255, 0)'],
+      [0.52, 'rgba(234, 244, 252, 0.32)'],
+      [1, 'rgba(176, 196, 212, 0)'],
+    ],
+    horizonEmberRgb: [228, 136, 78],
+    farRidgeColor: '#9fb0be',
+    farRidgeAlpha: 0.42,
+    midHillColor: '#6d7e8d',
+    midHillAlpha: 0.62,
+    valleyMistStops: [
+      [0, 'rgba(218, 230, 240, 0)'],
+      [0.44, 'rgba(222, 234, 242, 0.42)'],
+      [0.78, 'rgba(164, 182, 196, 0.2)'],
+      [1, 'rgba(54, 66, 76, 0)'],
+    ],
+    slopeBankColor: '#52606d',
+    slopeBankAlpha: 0.5,
+    silhouetteColor: '#3f4b56',
+    silhouetteAlpha: 0.5,
+    cloudBreakRgb: [244, 250, 255],
+    mistVeilTopRgba: 'rgba(208, 222, 234, 0)',
+    mistVeilBottomRgb: [196, 210, 222],
+    mistVeilBottomScale: 0.22,
+  },
+  precipitation: {
+    kind: 'snow',
+    villageLeafColor: 'rgba(232, 240, 248, 0.62)',
+    emberColor: 'rgba(240, 246, 252, 0.52)',
+    streakRgb: [236, 244, 252],
+    lightAlpha: 0.58,
+    heavyAlpha: 0.78,
+    lightCount: 52,
+    heavyCount: 112,
+    splashColor: 'rgba(226, 236, 246, 0.28)',
+  },
+  canal: {
+    frozen: true,
+    topColor: 'rgba(166, 194, 214, 0.94)',
+    bottomColor: 'rgba(72, 98, 120, 0.98)',
+    waveStroke: 'rgba(232, 244, 252, 0.42)',
+    rippleRgb: [224, 238, 248],
+  },
+  terrain: {
+    earthFallbackStops: [
+      [0, '#44484d'],
+      [0.24, '#292d32'],
+      [1, '#14171b'],
+    ],
+    earthDepthStops: [
+      [0, 'rgba(28, 36, 46, 0.34)'],
+      [0.5, 'rgba(18, 22, 28, 0.64)'],
+      [1, 'rgba(10, 12, 16, 0.92)'],
+    ],
+    scorchCrustColor: '#232020',
+    baseGrassCrustColor: '#d9e3eb',
+    mudCrustColor: '#c9d5df',
+    rimSheenColor: 'rgba(244, 249, 254, 0.72)',
+    grassBladeColor: '#8d9ca8',
+    puddleFill: 'rgba(154, 184, 206, 0.62)',
+    puddleHighlight: 'rgba(232, 244, 252, 0.56)',
+    puddleRippleRgb: [232, 242, 250],
+    bloodRgb: [132, 14, 22],
+    footprintRgb: [72, 88, 104],
+  },
+  entities: {
+    paleRimColor: 'rgba(218, 230, 240, 0.44)',
+    alliesRimColor: 'rgba(232, 244, 236, 0.56)',
+    enemiesRimColor: 'rgba(238, 198, 194, 0.5)',
+    alliesHelmetGlint: 'rgba(238, 248, 244, 0.62)',
+    enemiesHelmetGlint: 'rgba(242, 226, 228, 0.52)',
+    breathMistEnabled: true,
+    breathMistColor: 'rgba(234, 242, 250, 0.38)',
+  },
+  postFx: {
+    vignetteRgb: [12, 20, 30],
+    grainAlpha: 0.72,
+    flashRgb: [255, 238, 208],
+    foregroundShadeRgb: [14, 20, 28],
+  },
+};
+
 const THEME_REGISTRY: Partial<Record<MapTheme, MapThemeConfig>> = {
   rain: RAIN_THEME,
+  winter: WINTER_THEME,
 };
 
 /**

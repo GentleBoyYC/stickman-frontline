@@ -446,15 +446,15 @@ export class BattlefieldRenderer {
                   ctx.rotate(-bv.angle);
                   ctx.translate(-bv.x, -bv.y);
                 }
-                drawSoldier(ctx, s, patient, lightRim, sim.playerNation, sim.mapTheme);
+                drawSoldier(ctx, s, patient, lightRim, sim.playerNation, sim.mapTheme, sim.time);
               } finally {
                 ctx.restore();
               }
             } else {
-              drawSoldier(ctx, s, patient, lightRim, sim.playerNation, sim.mapTheme);
+              drawSoldier(ctx, s, patient, lightRim, sim.playerNation, sim.mapTheme, sim.time);
             }
           } else {
-            drawSoldier(ctx, s, patient, lightRim, sim.playerNation, sim.mapTheme);
+            drawSoldier(ctx, s, patient, lightRim, sim.playerNation, sim.mapTheme, sim.time);
           }
         } catch (err) {
           this.recordLayerError('soldier_item', err);

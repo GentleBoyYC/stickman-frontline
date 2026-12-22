@@ -11,6 +11,7 @@ import { PROLOGUE_DURATION } from '../prologue/prologueRenderer';
 
 export interface HUDCallbacks {
   onStartMode: (mode: GameMode, nation?: PlayerNation, roleMode?: CampaignRoleMode, mapTheme?: MapTheme) => void;
+  onPreviewMapTheme?: (mapTheme: MapTheme) => void;
   onSelectRole?: (role: SoldierRole) => void;
   onContinueCheckpoint: (cp: CampaignCheckpoint) => void;
   onSettingsChanged: (settings: GameSettings) => void;
@@ -38,6 +39,7 @@ export class BattlefieldHUD {
   private prologueVisible = false;
   private archiveVisible = false;
   private roleVisible = false;
+  private selectedMapTheme: MapTheme = 'rain';
   private settings: GameSettings;
   private controlsVisible = true;
   private lastSlotsKey = '';
@@ -212,6 +214,7 @@ export class BattlefieldHUD {
             <button class="btn-menu-primary hidden" id="btn-continue-checkpoint">继续战役</button>
             <button class="btn-menu-primary" id="btn-mode-campaign">新战役 · 青原共和国</button>
             <button class="btn-menu-item btn-menu-locked" id="btn-mode-rediron" disabled>赤铁联邦战役（通关青原解锁）</button>
+            <button class="btn-menu-item" id="btn-menu-map-theme">战场天候：冷雨夜</button>
             <button class="btn-menu-item" id="btn-open-prologue">序幕动画</button>
             <button class="btn-menu-item" id="btn-open-archive">灰石档案</button>
             <button class="btn-menu-item" id="btn-menu-training">训练</button>
@@ -227,7 +230,7 @@ export class BattlefieldHUD {
           <div class="menu-stack hidden" id="menu-rediron-panel">
             <button class="btn-menu-primary" id="btn-rediron-offense">进攻 · 反攻灰石</button>
             <button class="btn-menu-item btn-menu-rediron" id="btn-rediron-defense">防守 · 死守东岸（4波）</button>
-            <button class="btn-menu-item btn-menu-locked" id="btn-map-theme-slot" disabled>地图：冷雨夜（寒冬待开放）</button>
+            <button class="btn-menu-item" id="btn-map-theme-slot">战场天候：冷雨夜</button>
             <button class="btn-menu-ghost" id="btn-rediron-back">返回</button>
           </div>
         </div>
@@ -473,6 +476,30 @@ export class BattlefieldHUD {
     };
 
     // Main Menu & Training Submenu
+    try {
+      const savedTheme = typeof localStorage !== 'undefined' ? localStorage.getItem('stickman_frontline_map_theme_v1') : null;
+      this.selectedMapTheme = savedTheme === 'winter' ? 'winter' : 'rain';
+    } catch {
+      this.selectedMapTheme = 'rain';
+    }
+    this.syncMapThemeButtons();
+    cb.onPreviewMapTheme?.(this.selectedMapTheme);
+
+    const toggleMapTheme = () => {
+      this.selectedMapTheme = this.selectedMapTheme === 'rain' ? 'winter' : 'rain';
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('stickman_frontline_map_theme_v1', this.selectedMapTheme);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      this.syncMapThemeButtons();
+      cb.onPreviewMapTheme?.(this.selectedMapTheme);
+    };
+    this.root.querySelector('#btn-menu-map-theme')?.addEventListener('click', toggleMapTheme);
+    this.root.querySelector('#btn-map-theme-slot')?.addEventListener('click', toggleMapTheme);
+
     this.syncCheckpointButton();
     this.syncRedIronButton();
     this.root.querySelector('#btn-continue-checkpoint')?.addEventListener('click', () => {
@@ -492,21 +519,21 @@ export class BattlefieldHUD {
       this.root.querySelector('#role-overlay')?.classList.add('hidden');
       cb.onContinueCheckpoint(cp);
     });
-    this.root.querySelector('#btn-mode-campaign')?.addEventListener('click', () => launchMode('campaign', 'qingyuan'));
+    this.root.querySelector('#btn-mode-campaign')?.addEventListener('click', () => launchMode('campaign', 'qingyuan', 'offense', this.selectedMapTheme));
     this.root.querySelector('#btn-mode-rediron')?.addEventListener('click', () => {
       if (!loadCampaignProgress().qingyuanCleared) return;
       this.redIronMenuOpen = true;
       this.root.querySelector('#menu-main-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-rediron-panel')?.classList.remove('hidden');
     });
-    this.root.querySelector('#btn-rediron-offense')?.addEventListener('click', () => launchMode('campaign', 'rediron', 'offense'));
-    this.root.querySelector('#btn-rediron-defense')?.addEventListener('click', () => launchMode('campaign', 'rediron', 'defense'));
+    this.root.querySelector('#btn-rediron-offense')?.addEventListener('click', () => launchMode('campaign', 'rediron', 'offense', this.selectedMapTheme));
+    this.root.querySelector('#btn-rediron-defense')?.addEventListener('click', () => launchMode('campaign', 'rediron', 'defense', this.selectedMapTheme));
     this.root.querySelector('#btn-rediron-back')?.addEventListener('click', () => {
       this.redIronMenuOpen = false;
       this.root.querySelector('#menu-rediron-panel')?.classList.add('hidden');
       this.root.querySelector('#menu-main-panel')?.classList.remove('hidden');
     });
-    this.root.querySelector('#btn-victory-rediron')?.addEventListener('click', () => launchMode('campaign', 'rediron', 'offense'));
+    this.root.querySelector('#btn-victory-rediron')?.addEventListener('click', () => launchMode('campaign', 'rediron', 'offense', this.selectedMapTheme));
     this.root.querySelector('#role-grid')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement | null)?.closest('[data-role]') as HTMLElement | null;
       if (!btn) return;
@@ -835,6 +862,18 @@ export class BattlefieldHUD {
     this.setText('t:ptim', this.dom.prologueTime, `${fmt(t)} / ${fmt(duration)}`);
     this.setText('t:pplay', this.dom.prologuePlayBtn, t >= duration ? '重播' : paused ? '播放' : '暂停');
     this.setToggle('h:pend', this.dom.prologueEndActions, 'hidden', t < duration - 0.15);
+  }
+
+  private syncMapThemeButtons(): void {
+    const label = this.selectedMapTheme === 'winter' ? '战场天候：寒冬雪原' : '战场天候：冷雨夜';
+    for (const sel of ['#btn-menu-map-theme', '#btn-map-theme-slot']) {
+      const el = this.root.querySelector(sel) as HTMLButtonElement | null;
+      if (el) {
+        el.disabled = false;
+        el.textContent = label;
+        el.classList.remove('btn-menu-locked');
+      }
+    }
   }
 
   private syncRedIronButton(): void {

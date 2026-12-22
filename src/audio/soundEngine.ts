@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import type { MapTheme } from '../core/types';
 
 export class BattlefieldAudio {
   private ctx: AudioContext | null = null;
@@ -15,6 +16,9 @@ export class BattlefieldAudio {
   private marchBeatTimer = 0;
   private marchBeatIndex = 0;
   private rainGainNode: GainNode | null = null;
+  private rainFilterNode: BiquadFilterNode | null = null;
+  private mapTheme: MapTheme = 'rain';
+  private windPhase = 0;
   private engineGainNode: GainNode | null = null;
   private engineOscNode: OscillatorNode | null = null;
   private ambientUnlocked = false;
@@ -68,8 +72,9 @@ export class BattlefieldAudio {
     rain.loop = true;
     const rainFilter = this.ctx.createBiquadFilter();
     rainFilter.type = 'bandpass';
-    rainFilter.frequency.value = 1450;
-    rainFilter.Q.value = 0.55;
+    rainFilter.frequency.value = this.mapTheme === 'winter' ? 420 : 1450;
+    rainFilter.Q.value = this.mapTheme === 'winter' ? 1.45 : 0.55;
+    this.rainFilterNode = rainFilter;
     this.rainGainNode = this.ctx.createGain();
     this.rainGainNode.gain.value = 0.04;
     rain.connect(rainFilter);
@@ -226,6 +231,19 @@ export class BattlefieldAudio {
     src.stop(now + 0.36);
   }
 
+  public setMapTheme(theme: MapTheme): void {
+    this.mapTheme = theme;
+    if (!this.ctx || !this.rainFilterNode) return;
+    const now = this.ctx.currentTime;
+    if (theme === 'winter') {
+      this.rainFilterNode.frequency.setTargetAtTime(420, now, 0.35);
+      this.rainFilterNode.Q.setTargetAtTime(1.45, now, 0.35);
+    } else {
+      this.rainFilterNode.frequency.setTargetAtTime(1450, now, 0.35);
+      this.rainFilterNode.Q.setTargetAtTime(0.55, now, 0.35);
+    }
+  }
+
   public updateAmbience(
     rainIntensity: number,
     nearestVehDist: number,
@@ -237,8 +255,15 @@ export class BattlefieldAudio {
     if (!this.ctx || !this.worldFilter) return;
     const now = this.ctx.currentTime;
 
+    if (this.mapTheme === 'winter' && this.rainFilterNode) {
+      this.windPhase += dt * 0.55;
+      const gustFreq = 360 + Math.sin(this.windPhase) * 125 + Math.cos(this.windPhase * 2.1) * 55;
+      this.rainFilterNode.frequency.setTargetAtTime(gustFreq, now, 0.25);
+    }
+
     if (this.rainGainNode) {
-      const targetRain = this.muted ? 0 : clamp(0.025 + rainIntensity * 0.045, 0.02, 0.075);
+      const gustBoost = this.mapTheme === 'winter' ? 0.014 + Math.max(0, Math.sin(this.windPhase)) * 0.02 : 0;
+      const targetRain = this.muted ? 0 : clamp(0.025 + rainIntensity * 0.045 + gustBoost, 0.02, 0.095);
       this.rainGainNode.gain.setTargetAtTime(targetRain, now, 0.35);
     }
 

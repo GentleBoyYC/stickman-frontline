@@ -1,9 +1,10 @@
-import type { PlayerNation } from './types';
+import type { MapTheme, PlayerNation } from './types';
 
 export interface CampaignCheckpoint {
   sectorId: string;
   sectorName: string;
   playerNation?: PlayerNation;
+  mapTheme?: MapTheme;
   playerX: number;
   frontlineX: number;
   elapsedTime: number;
@@ -38,6 +39,7 @@ export function loadCheckpoint(): CampaignCheckpoint | null {
       sectorId: parsed.sectorId,
       sectorName: parsed.sectorName,
       playerNation: parsed.playerNation === 'rediron' ? 'rediron' : 'qingyuan',
+      mapTheme: parsed.mapTheme === 'winter' ? 'winter' : 'rain',
       playerX: parsed.playerX,
       frontlineX: typeof parsed.frontlineX === 'number' ? parsed.frontlineX : 30800,
       elapsedTime: typeof parsed.elapsedTime === 'number' ? parsed.elapsedTime : 0,

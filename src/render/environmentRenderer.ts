@@ -120,21 +120,32 @@ export function drawTerrain(
         ctx.moveTo(wx - pw * 0.5, gy + 0.7);
         ctx.lineTo(wx + pw * 0.4, gy + 0.7);
         ctx.stroke();
-        // Gentle slow raindrop ripple ring
-        const rip = (sim.time * 0.9 + (i * 0.29)) % 1;
-        ctx.strokeStyle = `rgba(${prr}, ${prg}, ${prb}, ${0.22 * (1 - rip)})`;
-        ctx.lineWidth = 0.75;
-        ctx.beginPath();
-        ctx.ellipse(wx + ((i % 5) - 2) * 2.5, gy + 1.1, 2.2 + rip * (pw * 0.58), 0.6 + rip * 1.0, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        if (theme.canal.frozen) {
+          // Crisp frost ice fracture lines across frozen trench puddle
+          ctx.strokeStyle = `rgba(${prr}, ${prg}, ${prb}, 0.45)`;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(wx - pw * 0.4, gy + 0.6);
+          ctx.lineTo(wx, gy + 1.5);
+          ctx.lineTo(wx + pw * 0.35, gy + 0.8);
+          ctx.stroke();
+        } else {
+          // Gentle slow raindrop ripple ring
+          const rip = (sim.time * 0.9 + (i * 0.29)) % 1;
+          ctx.strokeStyle = `rgba(${prr}, ${prg}, ${prb}, ${0.22 * (1 - rip)})`;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.ellipse(wx + ((i % 5) - 2) * 2.5, gy + 1.1, 2.2 + rip * (pw * 0.58), 0.6 + rip * 1.0, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       } finally {
         ctx.restore();
       }
     }
 
-    // Top mud/scorch crust line (batched by color for crisp 60fps rendering)
-    ctx.lineWidth = 4;
+    // Top mud/snow/scorch crust line (batched by color for crisp 60fps rendering)
+    ctx.lineWidth = theme.precipitation.kind === 'snow' ? 5.5 : 4;
     let batchColor = '';
     for (let i = startIdx; i < endIdx; i++) {
       const sc = sim.terrain.scorch[i];

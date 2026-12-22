@@ -285,6 +285,7 @@ export class WorldSimulation {
     this.playerNation = mode === 'campaign' ? nation : 'qingyuan';
     this.campaignRoleMode = mode === 'campaign' ? roleMode : 'offense';
     this.mapTheme = mapTheme;
+    this.audio.setMapTheme(this.mapTheme);
     this.resetBattlefield();
     this.onGameStarted();
   }
@@ -292,6 +293,8 @@ export class WorldSimulation {
   public startFromCheckpoint(cp: CampaignCheckpoint): void {
     this.mode = 'campaign';
     this.playerNation = cp.playerNation === 'rediron' ? 'rediron' : 'qingyuan';
+    this.mapTheme = cp.mapTheme === 'winter' ? 'winter' : 'rain';
+    this.audio.setMapTheme(this.mapTheme);
     this.resetBattlefield();
     this.elapsedTime = cp.elapsedTime;
     this.warKillsAllies = cp.warKillsAllies;
@@ -1660,6 +1663,7 @@ export class WorldSimulation {
             sectorId: m.id,
             sectorName: m.name,
             playerNation: this.playerNation,
+            mapTheme: this.mapTheme,
             playerX: m.x,
             frontlineX: this.director.frontlineX,
             elapsedTime: this.elapsedTime,
@@ -2716,7 +2720,7 @@ export class WorldSimulation {
   }
 
   public spawnDirtParticles(x: number, y: number, count: number): void {
-    emitDirtParticles(this.particles, x, y, count);
+    emitDirtParticles(this.particles, x, y, count, this.mapTheme === 'winter');
   }
 
   public spawnSparkParticles(x: number, y: number, vx: number, vy: number, count: number): void {

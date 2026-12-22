@@ -35,6 +35,10 @@ hud.bindCallbacks({
     audio.unlock();
     sim.startMode(mode, nation, roleMode, mapTheme);
   },
+  onPreviewMapTheme: (mapTheme) => {
+    sim.mapTheme = mapTheme;
+    audio.setMapTheme(mapTheme);
+  },
   onSelectRole: (role) => {
     audio.unlock();
     sim.applyPlayerRoleLoadout(role, true);

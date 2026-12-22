@@ -587,9 +587,13 @@ export function drawRuinedBuildings(
         ctx.fillRect(b.x, topY, b.width, wallH);
         ctx.restore();
       }
-      // Subtle top rain darkening & floor ledger lines
+      // Subtle top rain darkening & floor ledger lines (plus snowcap lip in winter)
       ctx.fillStyle = 'rgba(18, 17, 16, 0.35)';
       ctx.fillRect(b.x, topY, b.width, 10);
+      if (sim.mapTheme === 'winter') {
+        ctx.fillStyle = 'rgba(226, 236, 246, 0.84)';
+        ctx.fillRect(b.x - 1, topY - 4, b.width + 2, 5);
+      }
       for (let f = 1; f < b.floors; f++) {
         ctx.fillRect(b.x, b.baseY - f * b.floorHeight - 3, b.width, 4);
       }

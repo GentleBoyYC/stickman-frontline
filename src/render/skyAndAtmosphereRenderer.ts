@@ -34,9 +34,15 @@ export function drawSkyAndParallax(
       botCol = mixRGB(midCorridor.bot, frontlineToCitadel.bot, u);
     } else {
       const u = (px - 0.65) / 0.35;
-      topCol = mixRGB(frontlineToCitadel.top, [30, 26, 30], u);
-      midCol = mixRGB(frontlineToCitadel.mid, [64, 54, 54], u);
-      botCol = mixRGB(frontlineToCitadel.bot, [118, 86, 74], u);
+      if (theme.id === 'winter') {
+        topCol = mixRGB(frontlineToCitadel.top, [46, 54, 68], u);
+        midCol = mixRGB(frontlineToCitadel.mid, [94, 102, 114], u);
+        botCol = mixRGB(frontlineToCitadel.bot, [158, 148, 148], u);
+      } else {
+        topCol = mixRGB(frontlineToCitadel.top, [30, 26, 30], u);
+        midCol = mixRGB(frontlineToCitadel.mid, [64, 54, 54], u);
+        botCol = mixRGB(frontlineToCitadel.bot, [118, 86, 74], u);
+      }
     }
 
     const qPx = Math.round(px * 40);
@@ -51,9 +57,9 @@ export function drawSkyAndParallax(
     ctx.fillRect(0, 0, w, h);
 
     // BF1 backlit overcast storm-cloud break illuminating the distant skyline horizon
-    const backlight = getCachedLinearGradient(ctx, `bl:${theme.id}:${qH}`, 0, h * 0.24, 0, h * 0.66, theme.sky.backlightStops);
+    const backlight = getCachedLinearGradient(ctx, `bl:${theme.id}:${qH}`, 0, h * 0.14, 0, h * 0.72, theme.sky.backlightStops);
     ctx.fillStyle = backlight;
-    ctx.fillRect(0, h * 0.24, w, h * 0.42);
+    ctx.fillRect(0, h * 0.14, w, h * 0.58);
 
     // Distant sweeping searchlight beams drifting across frontline trenches, brightening near the enemy citadel!
     if (sim.mode === 'campaign' && sim.cameraX > 26500 && !sim.victory) {
@@ -262,23 +268,43 @@ export function drawSkyAndParallax(
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Diagonal atmospheric precipitation streaks (modulated over time & graphics quality!)
+    // Diagonal atmospheric precipitation (snowflakes for winter, rain streaks for rain)
     ctx.restore();
     const heavyRain = sim.mode === 'campaign' && sim.cameraX > 14000;
-    const rainAlpha = (heavyRain ? theme.precipitation.heavyAlpha : theme.precipitation.lightAlpha) + mistStrength * 0.06;
     const [pr, pg, pb] = theme.precipitation.streakRgb;
-    ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, ${rainAlpha})`;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    const baseRainCount = heavyRain ? theme.precipitation.heavyCount : theme.precipitation.lightCount;
-    const rainCount = isSmooth ? Math.floor(baseRainCount * 0.45) : baseRainCount;
-    for (let r = 0; r < rainCount; r++) {
-      const rx = ((r * 137 - sim.time * (heavyRain ? 130 : 88) - camLeft * 0.35) % (w + 80) + (w + 80)) % (w + 80) - 40;
-      const ry = ((r * 89 + sim.time * (heavyRain ? 440 : 340)) % (h + 40)) - 20;
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - (heavyRain ? 8 : 5), ry + (heavyRain ? 22 : 16));
+    if (theme.precipitation.kind === 'snow') {
+      const baseSnowCount = heavyRain ? theme.precipitation.heavyCount : theme.precipitation.lightCount;
+      const snowCount = isSmooth ? Math.floor(baseSnowCount * 0.45) : baseSnowCount;
+      const snowAlpha = clamp((heavyRain ? theme.precipitation.heavyAlpha : theme.precipitation.lightAlpha) + mistStrength * 0.14, 0.35, 0.9);
+      ctx.fillStyle = `rgba(${pr}, ${pg}, ${pb}, ${snowAlpha})`;
+      ctx.beginPath();
+      for (let s = 0; s < snowCount; s++) {
+        const layer = s % 3;
+        const speedY = 38 + layer * 24 + (heavyRain ? 26 : 0);
+        const speedX = 48 + layer * 30 + (heavyRain ? 42 : 0);
+        const flutter = Math.sin(sim.time * (1.2 + layer * 0.4) + s * 1.7) * (10 + layer * 4);
+        const sx = (((s * 149 - sim.time * speedX + flutter - camLeft * (0.28 + layer * 0.14)) % (w + 80)) + (w + 80)) % (w + 80) - 40;
+        const sy = (((s * 97 + sim.time * speedY) % (h + 40)) + (h + 40)) % (h + 40) - 20;
+        const r = layer === 0 ? 1.15 : layer === 1 ? 1.8 : 2.5;
+        ctx.moveTo(sx + r, sy);
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    } else {
+      const rainAlpha = (heavyRain ? theme.precipitation.heavyAlpha : theme.precipitation.lightAlpha) + mistStrength * 0.06;
+      ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, ${rainAlpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const baseRainCount = heavyRain ? theme.precipitation.heavyCount : theme.precipitation.lightCount;
+      const rainCount = isSmooth ? Math.floor(baseRainCount * 0.45) : baseRainCount;
+      for (let r = 0; r < rainCount; r++) {
+        const rx = ((r * 137 - sim.time * (heavyRain ? 130 : 88) - camLeft * 0.35) % (w + 80) + (w + 80)) % (w + 80) - 40;
+        const ry = ((r * 89 + sim.time * (heavyRain ? 440 : 340)) % (h + 40)) - 20;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - (heavyRain ? 8 : 5), ry + (heavyRain ? 22 : 16));
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
 
     if (mistStrength > 0.18 && !isSmooth) {
       const [mr, mg, mb] = theme.sky.mistVeilBottomRgb;
@@ -302,21 +328,43 @@ export function drawCanalWater(ctx: CanvasRenderingContext2D, sim: WorldSimulati
     ctx.fillStyle = grad;
     ctx.fillRect(c - 300, waterTop, 600, 65);
     ctx.strokeStyle = theme.canal.waveStroke;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = theme.canal.frozen ? 1.2 : 1;
     const [wr, wg, wb] = theme.canal.rippleRgb;
-    for (let wx = c - 280; wx < c + 270; wx += 42) {
-      const wave = Math.sin(sim.time * 2.2 + wx * 0.05) * 2;
+    if (theme.canal.frozen) {
+      // Frozen glacial river sheet: pale snow-dusted banks + jagged ice fracture lines
+      ctx.fillStyle = 'rgba(232, 242, 250, 0.58)';
+      ctx.fillRect(c - 300, waterTop, 600, 6);
       ctx.beginPath();
-      ctx.moveTo(wx, waterTop + 5 + wave);
-      ctx.lineTo(wx + 22, waterTop + 5 + wave);
+      for (let wx = c - 270; wx < c + 260; wx += 68) {
+        ctx.moveTo(wx, waterTop + 8);
+        ctx.lineTo(wx + 24, waterTop + 26);
+        ctx.lineTo(wx + 10, waterTop + 46);
+        ctx.moveTo(wx + 24, waterTop + 26);
+        ctx.lineTo(wx + 44, waterTop + 34);
+      }
       ctx.stroke();
-      // Subtle raindrop surface ripple rings
-      const rip = ((sim.time * 1.4 + wx * 0.013) % 1);
-      ctx.strokeStyle = `rgba(${wr}, ${wg}, ${wb}, ${0.22 * (1 - rip)})`;
+      ctx.strokeStyle = `rgba(${wr}, ${wg}, ${wb}, 0.35)`;
       ctx.beginPath();
-      ctx.ellipse(wx + 12, waterTop + 14 + (wx % 20), 4 + rip * 14, 1.5 + rip * 3, 0, 0, Math.PI * 2);
+      for (let wx = c - 260; wx < c + 260; wx += 84) {
+        ctx.moveTo(wx, waterTop + 14);
+        ctx.lineTo(wx + 32, waterTop + 12);
+      }
       ctx.stroke();
-      ctx.strokeStyle = theme.canal.waveStroke;
+    } else {
+      for (let wx = c - 280; wx < c + 270; wx += 42) {
+        const wave = Math.sin(sim.time * 2.2 + wx * 0.05) * 2;
+        ctx.beginPath();
+        ctx.moveTo(wx, waterTop + 5 + wave);
+        ctx.lineTo(wx + 22, waterTop + 5 + wave);
+        ctx.stroke();
+        // Subtle raindrop surface ripple rings
+        const rip = ((sim.time * 1.4 + wx * 0.013) % 1);
+        ctx.strokeStyle = `rgba(${wr}, ${wg}, ${wb}, ${0.22 * (1 - rip)})`;
+        ctx.beginPath();
+        ctx.ellipse(wx + 12, waterTop + 14 + (wx % 20), 4 + rip * 14, 1.5 + rip * 3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = theme.canal.waveStroke;
+      }
     }
   }
 
@@ -385,6 +433,16 @@ export function drawTrenchMist(ctx: CanvasRenderingContext2D, sim: WorldSimulati
           ctx.quadraticCurveTo(tarpX + 1, gy - 35, tarpX - 30, gy - 44);
           ctx.closePath();
           ctx.stroke();
+          if (sim.mapTheme === 'winter') {
+            ctx.fillStyle = 'rgba(226, 236, 244, 0.82)';
+            ctx.beginPath();
+            ctx.moveTo(tarpX - 30, gy - 50);
+            ctx.quadraticCurveTo(tarpX + 1, gy - 41, tarpX + 32, gy - 39);
+            ctx.lineTo(tarpX + 32, gy - 42);
+            ctx.quadraticCurveTo(tarpX + 1, gy - 45, tarpX - 30, gy - 53);
+            ctx.closePath();
+            ctx.fill();
+          }
 
           // Oil-drum brazier glowing softly in the rainy dark
           const flicker = 0.85 + 0.15 * Math.sin(sim.time * 7.5 + tx * 0.01) * Math.cos(sim.time * 13 + tx);

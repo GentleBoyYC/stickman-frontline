@@ -119,9 +119,19 @@ export function spawnDirtParticles(
   particles: Particle[],
   x: number,
   y: number,
-  count: number
+  count: number,
+  winter = false
 ): void {
   for (let i = 0; i < count; i++) {
+    const color = winter
+      ? Math.random() > 0.45
+        ? '#dce6ee'
+        : Math.random() > 0.45
+        ? '#b8c8d4'
+        : '#2b3036'
+      : Math.random() > 0.4
+      ? '#4a3d31'
+      : '#2d251e';
     particles.push({
       x,
       y: y - 2,
@@ -131,7 +141,7 @@ export function spawnDirtParticles(
       life: 0.45 + Math.random() * 0.45,
       maxLife: 0.9,
       kind: 'dirt',
-      color: Math.random() > 0.4 ? '#4a3d31' : '#2d251e',
+      color,
       gravityScale: 0.95,
       rot: Math.random() * 6,
       vRot: (Math.random() - 0.5) * 12,

@@ -401,10 +401,11 @@ button.slot-pill.active {
   font-weight: 500;
   letter-spacing: 0.18em;
   text-align: left;
-  color: rgba(255, 255, 255, 0.88);
+  color: rgba(255, 255, 255, 0.9);
   background: transparent;
   border: none;
   border-radius: 0;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   z-index: 0;
   transition: color 0.18s ease, padding-left 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
@@ -437,6 +438,7 @@ button.slot-pill.active {
 .btn-start:focus-visible {
   color: #0b0c0d;
   font-weight: 700;
+  text-shadow: none;
 }
 
 .btn-menu-primary:hover::before,

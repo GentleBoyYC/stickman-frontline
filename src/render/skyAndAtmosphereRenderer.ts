@@ -71,9 +71,11 @@ export function drawSkyAndParallax(
         ctx.save();
         ctx.translate(bx, h * 0.72);
         ctx.rotate(sweep);
-        const beam = ctx.createLinearGradient(0, 0, 0, -h * 0.95);
-        beam.addColorStop(0, `rgba(255, 232, 185, ${sAlpha})`);
-        beam.addColorStop(1, 'rgba(255, 232, 185, 0)');
+        const qSA = Math.round(sAlpha * 40);
+        const beam = getCachedLinearGradient(ctx, `slb:${qH}:${qSA}`, 0, 0, 0, -h * 0.95, [
+          [0, `rgba(255, 232, 185, ${qSA / 40})`],
+          [1, 'rgba(255, 232, 185, 0)'],
+        ]);
         ctx.fillStyle = beam;
         ctx.beginPath();
         ctx.moveTo(-8, 0);
@@ -261,9 +263,11 @@ export function drawSkyAndParallax(
 
     if (cloudBreak > 0.04) {
       const [cr, cg, cb] = theme.sky.cloudBreakRgb;
-      const rayGrad = ctx.createLinearGradient(w * 0.3, 0, w * 0.55, h * 0.72);
-      rayGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${cloudBreak * 0.22})`);
-      rayGrad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
+      const qCB = Math.round(cloudBreak * 20);
+      const rayGrad = getCachedLinearGradient(ctx, `ray:${theme.id}:${Math.round(w)}:${qH}:${qCB}`, w * 0.3, 0, w * 0.55, h * 0.72, [
+        [0, `rgba(${cr}, ${cg}, ${cb}, ${(qCB / 20) * 0.22})`],
+        [1, `rgba(${cr}, ${cg}, ${cb}, 0)`],
+      ]);
       ctx.fillStyle = rayGrad;
       ctx.fillRect(0, 0, w, h);
     }
@@ -308,9 +312,11 @@ export function drawSkyAndParallax(
 
     if (mistStrength > 0.18 && !isSmooth) {
       const [mr, mg, mb] = theme.sky.mistVeilBottomRgb;
-      const mistVeil = ctx.createLinearGradient(0, h * 0.38, 0, h * 0.85);
-      mistVeil.addColorStop(0, theme.sky.mistVeilTopRgba);
-      mistVeil.addColorStop(1, `rgba(${mr}, ${mg}, ${mb}, ${mistStrength * theme.sky.mistVeilBottomScale})`);
+      const qMV = Math.round(mistStrength * 20);
+      const mistVeil = getCachedLinearGradient(ctx, `mv:${theme.id}:${qH}:${qMV}`, 0, h * 0.38, 0, h * 0.85, [
+        [0, theme.sky.mistVeilTopRgba],
+        [1, `rgba(${mr}, ${mg}, ${mb}, ${(qMV / 20) * theme.sky.mistVeilBottomScale})`],
+      ]);
       ctx.fillStyle = mistVeil;
       ctx.fillRect(0, 0, w, h);
     }

@@ -72,13 +72,14 @@ export function drawFrontlineNodes(
         const playerObj = sim.getPlayer();
         if (sim.mode === 'campaign' && playerObj && !playerObj.gearChecked) {
           const gp = 0.25 + 0.2 * Math.sin(sim.time * 4.2);
-          const gg = ctx.createRadialGradient(n.x, n.y - 24, 6, n.x, n.y - 24, 72);
-          gg.addColorStop(0, `rgba(235, 196, 108, ${gp})`);
-          gg.addColorStop(1, 'rgba(235, 196, 108, 0)');
-          ctx.fillStyle = gg;
-          ctx.beginPath();
-          ctx.arc(n.x, n.y - 24, 72, 0, Math.PI * 2);
-          ctx.fill();
+          const ambSpr = getSoftSprite('glow_amber');
+          if (ambSpr) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = clamp(gp * 1.1, 0, 0.65);
+            ctx.drawImage(ambSpr, n.x - 72, n.y - 96, 144, 144);
+            ctx.restore();
+          }
         }
         // Armory wooden bench & vertical rifle rack silhouettes
         ctx.fillStyle = '#3b3228';
@@ -331,13 +332,12 @@ export function drawEnemyHqBunker(
       ctx.stroke();
 
       const glow = 0.25 + 0.14 * Math.sin(sim.time * 5.2);
-      const ember = ctx.createRadialGradient(x - 10, y - 18, 4, x - 10, y - 18, 72);
-      ember.addColorStop(0, `rgba(255, 118, 42, ${glow})`);
-      ember.addColorStop(1, 'rgba(255, 80, 20, 0)');
-      ctx.fillStyle = ember;
-      ctx.beginPath();
-      ctx.arc(x - 10, y - 18, 72, 0, Math.PI * 2);
-      ctx.fill();
+      const ambSpr = getSoftSprite('glow_amber');
+      if (ambSpr) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = clamp(glow * 1.25, 0, 0.65);
+        ctx.drawImage(ambSpr, x - 82, y - 90, 144, 144);
+      }
       ctx.restore();
       return;
     }
@@ -601,9 +601,19 @@ export function drawVehicle(
 
       // Interior glow rising from open tank cupola shaft
       if (v.hatchOpen > 0.06 && !v.destroyed) {
-        const shaftGlow = ctx.createLinearGradient(hx + hw * 0.5, hy, hx + hw * 0.5, hy - 34 * v.hatchOpen);
-        shaftGlow.addColorStop(0, `rgba(255, 118, 52, ${0.55 * v.hatchOpen})`);
-        shaftGlow.addColorStop(1, 'rgba(255, 90, 40, 0)');
+        const qHOpen = Math.round(v.hatchOpen * 10);
+        const shaftGlow = getCachedLinearGradient(
+          ctx,
+          `shaft:${Math.round(hx)}:${Math.round(hy)}:${qHOpen}`,
+          hx + hw * 0.5,
+          hy,
+          hx + hw * 0.5,
+          hy - 34 * (qHOpen / 10),
+          [
+            [0, `rgba(255, 118, 52, ${0.55 * (qHOpen / 10)})`],
+            [1, 'rgba(255, 90, 40, 0)'],
+          ]
+        );
         ctx.fillStyle = shaftGlow;
         ctx.beginPath();
         ctx.moveTo(hx, hy);
@@ -883,11 +893,23 @@ export function drawVehicle(
     // Recessed dark troop doorway & warm interior red light spilling onto rear ramp
     if (v.rampOpen > 0.04 && !v.destroyed) {
       const rampClamped = clamp(v.rampOpen, 0.04, 1);
+      const qRamp = Math.max(1, Math.round(rampClamped * 10));
       ctx.fillStyle = '#120d0c';
       ctx.fillRect(-100, -44, 24, 39);
-      const bayGlow = ctx.createRadialGradient(-94, -26, 2, -108, -14, Math.max(4, 62 * rampClamped));
-      bayGlow.addColorStop(0, `rgba(255, 82, 42, ${0.46 * rampClamped})`);
-      bayGlow.addColorStop(1, 'rgba(255, 45, 20, 0)');
+      const bayGlow = getCachedRadialGradient(
+        ctx,
+        `bay:${qRamp}`,
+        -94,
+        -26,
+        2,
+        -108,
+        -14,
+        Math.max(4, 62 * (qRamp / 10)),
+        [
+          [0, `rgba(255, 82, 42, ${0.46 * (qRamp / 10)})`],
+          [1, 'rgba(255, 45, 20, 0)'],
+        ]
+      );
       ctx.fillStyle = bayGlow;
       ctx.beginPath();
       ctx.moveTo(-98, -43);

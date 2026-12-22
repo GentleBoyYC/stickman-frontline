@@ -102,6 +102,13 @@ function pickIdleGesture(soldier: Soldier): Soldier['idleGesture'] {
   }
 }
 
+function cancelIdleGesture(soldier: Soldier, cooldownSec = 6.5): void {
+  if (soldier.idleGesture === 'none') return;
+  soldier.idleGesture = 'none';
+  soldier.idleGestureTimer = 0;
+  soldier.idleCooldown = Math.max(soldier.idleCooldown, cooldownSec);
+}
+
 function tryTriggerIdleLife(
   soldier: Soldier,
   allSoldiers: Soldier[],
@@ -111,7 +118,7 @@ function tryTriggerIdleLife(
   // Never chat casually or light a cigarette during active firefights / shelling!
   if (!isCalm) {
     if (soldier.idleGesture === 'smoke_ember') {
-      soldier.idleGesture = 'none';
+      cancelIdleGesture(soldier, 6.5);
     }
     return;
   }
@@ -156,14 +163,32 @@ function tryTriggerIdleLife(
       buddy.aiBarkTimer = 11 + Math.random() * 8;
       soldier.chatPartnerId = buddy.id;
       buddy.chatPartnerId = soldier.id;
-      // If they're talking about cigarettes, visually light one up!
+      // If they're talking about cigarettes, only light up if stationary, genuinely idle & off cooldown!
       if (!inVehicle && pair[0].includes('烟')) {
-        soldier.idleGesture = 'smoke_ember';
-        soldier.idleGestureTimer = 0;
-        soldier.idleGestureDuration = 4.8;
-        buddy.idleGesture = 'smoke_ember';
-        buddy.idleGestureTimer = 0;
-        buddy.idleGestureDuration = 4.6;
+        const canLightSelf =
+          soldier.idleGesture === 'none' &&
+          soldier.idleCooldown <= 0 &&
+          Math.abs(soldier.vx) < 12 &&
+          !soldier.reloading &&
+          soldier.fireCooldown <= 0;
+        const canLightBuddy =
+          buddy.idleGesture === 'none' &&
+          buddy.idleCooldown <= 0 &&
+          Math.abs(buddy.vx) < 12 &&
+          !buddy.reloading &&
+          buddy.fireCooldown <= 0 &&
+          buddy.suppression < 0.04 &&
+          (buddy.lastCombatTimer ?? 0) <= 0;
+        if (canLightSelf) {
+          soldier.idleGesture = 'smoke_ember';
+          soldier.idleGestureTimer = 0;
+          soldier.idleGestureDuration = 5.4;
+        }
+        if (canLightBuddy) {
+          buddy.idleGesture = 'smoke_ember';
+          buddy.idleGestureTimer = 0;
+          buddy.idleGestureDuration = 5.2;
+        }
       }
     }
   }
@@ -511,10 +536,12 @@ export function computeSoldierAI(
   const tickSeed = Math.floor(soldier.id * 17 + soldier.aiTimer * 100 + soldier.x);
 
   // Strict, realistic out-of-combat check: NEVER smoke or chat right after gunfire, blasts, or beside bleeding comrades!
+  // Hysteresis on calm disengagement: strict threshold to START idling/smoking, wider tolerance to KEEP it!
+  const hasActiveIdle = soldier.idleGesture !== 'none';
   const hostileNear = allSoldiers.some(
-    (e) => e.alive && e.faction !== soldier.faction && Math.abs(e.x - soldier.x) < 1050
+    (e) => e.alive && e.faction !== soldier.faction && Math.abs(e.x - soldier.x) < (hasActiveIdle ? 900 : 1080)
   );
-  const shellNear = artillery.some((a) => Math.abs(a.x - soldier.x) < 920);
+  const shellNear = artillery.some((a) => Math.abs(a.x - soldier.x) < (hasActiveIdle ? 840 : 960));
   const fragNear = grenades.some((g) => !g.detonated && g.kind === 'frag' && Math.abs(g.x - soldier.x) < 380);
   const woundedNear = allSoldiers.some(
     (a) => a.alive && a.faction === soldier.faction && a.downed && Math.abs(a.x - soldier.x) < 180
@@ -525,7 +552,7 @@ export function computeSoldierAI(
     !fragNear &&
     !woundedNear &&
     (soldier.lastCombatTimer ?? 0) <= 0 &&
-    soldier.suppression < 0.05 &&
+    soldier.suppression < (hasActiveIdle ? 0.12 : 0.04) &&
     soldier.bleedRate < 0.25 &&
     !soldier.downed &&
     !soldier.reloading &&
@@ -533,9 +560,8 @@ export function computeSoldierAI(
     soldier.desertionState === 'normal' &&
     soldier.fireCooldown <= 0 &&
     (soldier.x < 13200 || battlePhase === 'lull');
-  if (!isCalm && soldier.idleGesture !== 'none') {
-    soldier.idleGesture = 'none';
-    soldier.idleGestureTimer = 0;
+  if (!isCalm && hasActiveIdle) {
+    cancelIdleGesture(soldier, 6.5);
   }
   soldier.executionTargetId = null;
 
@@ -1134,9 +1160,10 @@ export function computeSoldierAI(
     return decision;
   }
 
-  // 10. Infantry Firefight & Role Specialization (interrupts idle gestures cleanly)
+  // 10. Infantry Firefight & Role Specialization (interrupts idle gestures cleanly with cooldown)
   if (targetSoldier) {
-    soldier.idleGesture = 'none';
+    cancelIdleGesture(soldier, 8.0);
+    soldier.lastCombatTimer = Math.max(soldier.lastCombatTimer ?? 0, 5.5);
     const distToEnemy = Math.abs(targetSoldier.x - soldier.x);
     const hasLOS = hasClearMuzzleLine(
       soldier,

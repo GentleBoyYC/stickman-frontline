@@ -1,6 +1,7 @@
 import './style.css';
 import { BattlefieldAudio } from './audio/soundEngine';
 import { loadSettings, saveSettings } from './core/settings';
+import { perfProbe } from './core/perfProbe';
 import { InputController } from './input/playerInput';
 import { BattlefieldHUD } from './render/hud';
 import { BattlefieldRenderer } from './render/renderer';
@@ -51,6 +52,7 @@ hud.bindCallbacks({
     saveSettings(next);
     sim.applySettings(next);
     prologueAudio.setSettings(next.volume, next.muted);
+    resize();
   },
   onContinueAfterDeath: () => {
     sim.continueFromMemorial();
@@ -121,10 +123,17 @@ hud.bindCallbacks({
 
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
-let currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+function resolveTargetDpr(): number {
+  const raw = window.devicePixelRatio || 1;
+  if (sim.settings.renderScale === 'performance') return 1;
+  if (sim.settings.renderScale === 'balanced') return Math.min(raw, 1.5);
+  return Math.min(raw, 2);
+}
+
+let currentDpr = resolveTargetDpr();
 
 function resize(): void {
-  currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+  currentDpr = resolveTargetDpr();
   viewW = Math.max(1, window.innerWidth);
   viewH = Math.max(1, window.innerHeight);
   canvas.width = Math.max(1, Math.floor(viewW * currentDpr));
@@ -164,20 +173,62 @@ window.addEventListener('resize', resize);
 attachCanvasListeners(canvas);
 resize();
 
-// Expose debug handle only in dev mode so production builds stay clean
+// Expose debug & perf handles only in dev mode so production builds stay clean
 if (import.meta.env.DEV) {
-  (window as unknown as { __STICKMAN_WAR__?: unknown }).__STICKMAN_WAR__ = {
+  (window as unknown as { __STICKMAN_WAR__?: unknown; __STICKMAN_PERF__?: unknown }).__STICKMAN_WAR__ = {
     sim,
   };
+  (window as unknown as { __STICKMAN_PERF__?: unknown }).__STICKMAN_PERF__ = perfProbe;
 }
 
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F9') {
+    e.preventDefault();
+    perfProbe.toggle();
+  }
+});
+
 let lastTime = performance.now();
+const EMPTY_INPUT = {
+  left: false,
+  right: false,
+  up: false,
+  down: false,
+  sprint: false,
+  jumpPressed: false,
+  crouchToggle: false,
+  proneToggle: false,
+  fireHeld: false,
+  firePressed: false,
+  altFireHeld: false,
+  reloadPressed: false,
+  interactPressed: false,
+  bandagePressed: false,
+  fragPressed: false,
+  smokePressed: false,
+  fragCharging: false,
+  smokeCharging: false,
+  grenadeChargePower: 0,
+  fragReleasePower: null,
+  smokeReleasePower: null,
+  meleePressed: false,
+  callHelpPressed: false,
+  slotPressed: null,
+  mouseWorldX: 0,
+  mouseWorldY: 0,
+  mouseScreenX: 0,
+  mouseScreenY: 0,
+};
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const rawDt = Number.isFinite(now) ? (now - lastTime) / 1000 : 0.016;
+  const frameGapMs = Number.isFinite(now) ? now - lastTime : 16.67;
   const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(rawDt, 0.05)) : 0.016;
   if (Number.isFinite(now)) lastTime = now;
+  const prof = perfProbe.enabled;
+  const tFrame0 = prof ? perfProbe.now() : 0;
+  if (prof) perfProbe.beginFrame();
 
   const isTitle = hud.isTitleOpen();
   const isPrologue = hud.isPrologueOpen();
@@ -204,44 +255,19 @@ function frame(now: number): void {
     hud.updatePrologueUI(prologueT, PROLOGUE_DURATION, getPrologueActLabel(prologueT), prologuePaused);
     return;
   }
-  const emptyInput = {
-    left: false,
-    right: false,
-    up: false,
-    down: false,
-    sprint: false,
-    jumpPressed: false,
-    crouchToggle: false,
-    proneToggle: false,
-    fireHeld: false,
-    firePressed: false,
-    altFireHeld: false,
-    reloadPressed: false,
-    interactPressed: false,
-    bandagePressed: false,
-    fragPressed: false,
-    smokePressed: false,
-    fragCharging: false,
-    smokeCharging: false,
-    grenadeChargePower: 0,
-    fragReleasePower: null,
-    smokeReleasePower: null,
-    meleePressed: false,
-    callHelpPressed: false,
-    slotPressed: null,
-    mouseWorldX: sim.cameraX + 200,
-    mouseWorldY: sim.cameraY,
-    mouseScreenX: viewW * 0.5,
-    mouseScreenY: viewH * 0.5,
-  };
+  EMPTY_INPUT.mouseWorldX = sim.cameraX + 200;
+  EMPTY_INPUT.mouseWorldY = sim.cameraY;
+  EMPTY_INPUT.mouseScreenX = viewW * 0.5;
+  EMPTY_INPUT.mouseScreenY = viewH * 0.5;
 
   sim.targetZoom = isTitle || blocked ? 1 : inputCtrl.targetZoom;
   sim.cameraZoom += (sim.targetZoom - sim.cameraZoom) * (1 - Math.exp(-10 * dt));
   sim.zoomHintTimer = inputCtrl.zoomHintTimer;
 
-  const sampled = blocked ? emptyInput : inputCtrl.sample(sim.cameraX, sim.cameraY, viewW, viewH, dt, sim.cameraZoom);
+  const sampled = blocked ? EMPTY_INPUT : inputCtrl.sample(sim.cameraX, sim.cameraY, viewW, viewH, dt, sim.cameraZoom);
 
   // While on title screen, slowly pan camera across the living war around the frontline!
+  const tSim0 = prof ? perfProbe.now() : 0;
   if (isTitle) {
     sim.step(sampled, dt, viewW, viewH, true);
     const frontX = Number.isFinite(sim.director.frontlineX) ? sim.director.frontlineX : 30800;
@@ -258,6 +284,7 @@ function frame(now: number): void {
   } else if (!blocked) {
     sim.step(sampled, dt, viewW, viewH);
   }
+  if (prof) perfProbe.record('sim_total', perfProbe.now() - tSim0);
   if (!Number.isFinite(sim.cameraX)) sim.cameraX = 600;
   if (!Number.isFinite(sim.cameraY)) sim.cameraY = 380;
 
@@ -272,8 +299,31 @@ function frame(now: number): void {
   }
 
   ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+  const tRen0 = prof ? perfProbe.now() : 0;
   renderer.render(ctx, sim, sampled, viewW, viewH, isTitle || blocked, currentDpr);
+  if (prof) perfProbe.record('render_total', perfProbe.now() - tRen0);
+  const tHud0 = prof ? perfProbe.now() : 0;
   hud.update(sim);
+  if (prof) {
+    perfProbe.record('hud', perfProbe.now() - tHud0);
+    perfProbe.record('frame_total', perfProbe.now() - tFrame0);
+    let alive = 0;
+    for (let i = 0; i < sim.soldiers.length; i++) if (sim.soldiers[i].alive) alive++;
+    perfProbe.endFrame(frameGapMs, {
+      dpr: currentDpr,
+      canvasW: canvas.width,
+      canvasH: canvas.height,
+      soldiersAlive: alive,
+      soldiersTotal: sim.soldiers.length,
+      ragdolls: sim.ragdolls.length,
+      vehicles: sim.vehicles.length,
+      particles: sim.particles.length,
+      blastEffects: sim.blastEffects.length,
+      projectiles: sim.projectiles.length,
+      mapTheme: sim.mapTheme,
+      cameraX: sim.cameraX,
+    });
+  }
 }
 
 requestAnimationFrame(frame);

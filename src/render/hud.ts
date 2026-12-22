@@ -285,6 +285,10 @@ export class BattlefieldHUD {
             <span>画质档位</span>
             <button class="toggle-btn active" id="set-quality">高</button>
           </div>
+          <div class="setting-row">
+            <span>渲染分辨率</span>
+            <button class="toggle-btn active" id="set-render-scale">原生</button>
+          </div>
           <div class="modal-footer">
             <button class="btn-start" id="btn-settings-close">完成</button>
           </div>
@@ -671,6 +675,12 @@ export class BattlefieldHUD {
       this.settings.quality = this.settings.quality === 'high' ? 'smooth' : 'high';
       this.emitSettings();
     });
+    this.root.querySelector('#set-render-scale')?.addEventListener('click', () => {
+      const order: Array<'native' | 'balanced' | 'performance'> = ['native', 'balanced', 'performance'];
+      const nextIdx = (order.indexOf(this.settings.renderScale) + 1) % order.length;
+      this.settings.renderScale = order[nextIdx];
+      this.emitSettings();
+    });
 
     // Quick mute button in top HUD
     this.root.querySelector('#btn-hud-mute')?.addEventListener('click', () => {
@@ -820,6 +830,16 @@ export class BattlefieldHUD {
     if (qualBtn) {
       qualBtn.textContent = this.settings.quality === 'smooth' ? '流畅' : '高';
       qualBtn.classList.toggle('active', this.settings.quality === 'high');
+    }
+    const rsBtn = this.root.querySelector('#set-render-scale');
+    if (rsBtn) {
+      rsBtn.textContent =
+        this.settings.renderScale === 'performance'
+          ? '流畅 1.0x'
+          : this.settings.renderScale === 'balanced'
+          ? '均衡 1.5x'
+          : '原生';
+      rsBtn.classList.toggle('active', this.settings.renderScale === 'native');
     }
 
     const hudMute = this.root.querySelector('#btn-hud-mute');

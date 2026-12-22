@@ -1,5 +1,7 @@
 export type GameMode = 'campaign' | 'training_range' | 'tutorial';
 
+export type RenderScalePreset = 'native' | 'balanced' | 'performance';
+
 export interface GameSettings {
   volume: number; // 0..1
   muted: boolean;
@@ -8,6 +10,7 @@ export interface GameSettings {
   showKeyHints: boolean;
   goreEnabled: boolean;
   quality: 'high' | 'smooth';
+  renderScale: RenderScalePreset;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -18,6 +21,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showKeyHints: true,
   goreEnabled: true,
   quality: 'high',
+  renderScale: 'native',
 };
 
 const STORAGE_KEY = 'stickman_frontline_settings_v1';
@@ -36,6 +40,10 @@ export function loadSettings(): GameSettings {
       showKeyHints: typeof parsed.showKeyHints === 'boolean' ? parsed.showKeyHints : DEFAULT_SETTINGS.showKeyHints,
       goreEnabled: typeof parsed.goreEnabled === 'boolean' ? parsed.goreEnabled : DEFAULT_SETTINGS.goreEnabled,
       quality: parsed.quality === 'smooth' ? 'smooth' : 'high',
+      renderScale:
+        parsed.renderScale === 'balanced' || parsed.renderScale === 'performance'
+          ? parsed.renderScale
+          : 'native',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

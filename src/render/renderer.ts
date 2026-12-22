@@ -1,5 +1,6 @@
 import { IFV_DOOR_LOCAL, TANK_HATCH_LOCAL } from '../entities/boarding';
 import { clamp } from '../core/math';
+import { perfProbe } from '../core/perfProbe';
 import type { PlayerInputState, RagdollBody, Soldier, Vehicle } from '../core/types';
 import type { WorldSimulation } from '../simulation/worldSim';
 import {
@@ -110,7 +111,9 @@ export class BattlefieldRenderer {
       if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     };
 
+    const prof = perfProbe.enabled;
     const safeLayer = (label: string, fn: () => void) => {
+      const t0 = prof ? perfProbe.now() : 0;
       ctx.save();
       try {
         resetBaseTransform();
@@ -122,10 +125,12 @@ export class BattlefieldRenderer {
         ctx.restore();
         resetBaseTransform();
         resetPaintState();
+        if (prof) perfProbe.add(`r_${label}`, perfProbe.now() - t0);
       }
     };
 
     const safeWorldLayer = (label: string, fn: () => void) => {
+      const t0 = prof ? perfProbe.now() : 0;
       ctx.save();
       try {
         resetBaseTransform();
@@ -140,6 +145,7 @@ export class BattlefieldRenderer {
         ctx.restore();
         resetBaseTransform();
         resetPaintState();
+        if (prof) perfProbe.add(`r_${label}`, perfProbe.now() - t0);
       }
     };
 

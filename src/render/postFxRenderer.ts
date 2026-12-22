@@ -119,16 +119,21 @@ export class PostFxRenderer {
         0.52
       );
       const pulse = 0.75 + 0.25 * Math.sin(sim.time * 7);
-      const bloodGrad = ctx.createRadialGradient(
+      const qBlood = Math.round(clamp(intensity * pulse, 0, 0.52) * 20);
+      const bloodGrad = getCachedRadialGradient(
+        ctx,
+        `bld:${Math.round(safeW)}:${Math.round(safeH)}:${qBlood}`,
         safeW * 0.5,
         safeH * 0.5,
         Math.max(1, safeH * 0.25),
         safeW * 0.5,
         safeH * 0.5,
-        Math.max(2, safeW * 0.65)
+        Math.max(2, safeW * 0.65),
+        [
+          [0, 'rgba(130, 8, 12, 0)'],
+          [1, `rgba(145, 10, 16, ${qBlood / 20})`],
+        ]
       );
-      bloodGrad.addColorStop(0, 'rgba(130, 8, 12, 0)');
-      bloodGrad.addColorStop(1, `rgba(145, 10, 16, ${intensity * pulse})`);
       ctx.fillStyle = bloodGrad;
       ctx.fillRect(0, 0, safeW, safeH);
 
@@ -138,11 +143,24 @@ export class PostFxRenderer {
             ? 1 - clamp((player.bleedCollapseTimer ?? 0) / 1.25, 0, 1)
             : clamp((32 - player.blood) / 32, 0, 0.7);
         const beat = 0.85 + 0.15 * Math.sin(sim.time * (player.blood < 15 ? 4.2 : 6.2));
+        const qCol = Math.round(collapseT * 16);
+        const qBeat = Math.round(beat * 8);
         const outerR = Math.max(2, safeW * 0.64);
-        const innerR = clamp(safeH * clamp(0.32 - collapseT * 0.24, 0.05, 0.32), 1, outerR - 1);
-        const blackOut = ctx.createRadialGradient(safeW * 0.5, safeH * 0.5, innerR, safeW * 0.5, safeH * 0.5, outerR);
-        blackOut.addColorStop(0, `rgba(10, 6, 8, ${collapseT * 0.28})`);
-        blackOut.addColorStop(1, `rgba(4, 4, 6, ${clamp(collapseT * 0.92 * beat, 0, 0.92)})`);
+        const innerR = clamp(safeH * clamp(0.32 - (qCol / 16) * 0.24, 0.05, 0.32), 1, outerR - 1);
+        const blackOut = getCachedRadialGradient(
+          ctx,
+          `bo:${Math.round(safeW)}:${Math.round(safeH)}:${qCol}:${qBeat}`,
+          safeW * 0.5,
+          safeH * 0.5,
+          innerR,
+          safeW * 0.5,
+          safeH * 0.5,
+          outerR,
+          [
+            [0, `rgba(10, 6, 8, ${(qCol / 16) * 0.28})`],
+            [1, `rgba(4, 4, 6, ${clamp((qCol / 16) * 0.92 * (qBeat / 8), 0, 0.92)})`],
+          ]
+        );
         ctx.fillStyle = blackOut;
         ctx.fillRect(0, 0, safeW, safeH);
       }

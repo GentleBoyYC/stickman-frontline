@@ -1,5 +1,6 @@
 import { MAP_ZONES, WEAPON_SPECS, WORLD_WIDTH } from '../core/constants';
 import { clamp, compactInPlace } from '../core/math';
+import { perfProbe } from '../core/perfProbe';
 import {
   DEFAULT_SETTINGS,
   type GameMode,
@@ -71,7 +72,7 @@ import { buildLoadoutForRole, createSoldier, completeFirstAid, stepSoldierSimula
 import { updateSoldierSkeleton } from '../entities/skeleton';
 import { createIFV, createTank, stepVehicle } from '../entities/vehicles';
 import { applyDamageToSoldier } from '../entities/weapons';
-import { computeSoldierAI, saySoldierLine } from './ai';
+import { computeSoldierAI, saySoldierLine, type AIDecision } from './ai';
 import {
   LEAFLET_QUOTES,
   LETTER_EXCERPTS,
@@ -245,6 +246,8 @@ export class WorldSimulation {
   private convoyPrepElapsed = 0;
   private convoyAfterGearTimer = 0;
   private reachedCheckpoints = new Set<string>();
+  private simFrameCount = 0;
+  private aiDecisionCache = new Map<number, AIDecision>();
 
   constructor(audio: BattlefieldAudio, seed = 1944) {
     this.audio = audio;
@@ -512,6 +515,8 @@ export class WorldSimulation {
     this.hqChargeBeepTimer = 0;
     this.hqChainBlasts = [];
     this.hqAlerted60 = false;
+    this.simFrameCount = 0;
+    this.aiDecisionCache.clear();
     this.hqSmallArmsHintCooldown = 0;
     this.warKillsAllies = 0;
     this.warKillsEnemies = 0;
@@ -1256,6 +1261,8 @@ export class WorldSimulation {
     }
 
     // 2. Step Vehicles (IFVs & Tanks — player can drive manually via 'driver' seat in ANY mode!)
+    const prof = perfProbe.enabled;
+    const tVeh = prof ? perfProbe.now() : 0;
     for (const v of this.vehicles) {
       const playerInside = Boolean(player && player.alive && player.inVehicleId === v.id);
       const gunnerIsPlayer = Boolean(playerInside && player?.vehicleSeat === 'gunner');
@@ -1367,6 +1374,8 @@ export class WorldSimulation {
     }
 
     // 3. Step All Soldiers (Player + AI identically simulated!)
+    if (prof) perfProbe.add('sim_vehicles', perfProbe.now() - tVeh);
+    const tSol = prof ? perfProbe.now() : 0;
     for (const s of this.soldiers) {
       if (!s.alive) continue;
 
@@ -1403,23 +1412,60 @@ export class WorldSimulation {
           continue;
         }
         const order = s.faction === 'allies' ? this.alliedOrder : this.enemyOrder;
-        const ai = computeSoldierAI(
-          s,
-          this.soldiers,
-          this.vehicles,
-          this.drones,
-          this.grenades,
-          this.artilleryStrikes,
-          this.nodes,
-          this.terrain,
-          this.director.frontlineX,
-          order,
-          clampedDt,
-          this.director.battlePhase,
-          this.ragdolls,
-          this.mines,
-          this.mgReloadTimer
-        );
+        const cached = this.aiDecisionCache.get(s.id);
+        const distCam = Math.abs(s.x - this.cameraX);
+        const staggerInterval = distCam < 1100 ? 2 : distCam < 2200 ? 3 : 5;
+        const mustRefresh =
+          !cached ||
+          this.simFrameCount === 0 ||
+          s.downed ||
+          s.desertionState !== 'normal' ||
+          s.isSpotter ||
+          s.hitStunTimer > 0 ||
+          s.suppression > 0.35 ||
+          s.healMode !== 'none' ||
+          (cached.fireHeld && s.fireCooldown <= 0) ||
+          (this.simFrameCount + s.id) % staggerInterval === 0;
+        let ai: AIDecision;
+        if (mustRefresh) {
+          const tAi = prof ? perfProbe.now() : 0;
+          ai = computeSoldierAI(
+            s,
+            this.soldiers,
+            this.vehicles,
+            this.drones,
+            this.grenades,
+            this.artilleryStrikes,
+            this.nodes,
+            this.terrain,
+            this.director.frontlineX,
+            order,
+            clampedDt,
+            this.director.battlePhase,
+            this.ragdolls,
+            this.mines,
+            this.mgReloadTimer
+          );
+          if (prof) perfProbe.add('sim_ai', perfProbe.now() - tAi);
+          this.aiDecisionCache.set(s.id, ai);
+        } else {
+          // Reuse continuous state ONLY; strictly zero every one-shot pulse field!
+          ai = {
+            intent: { ...cached.intent, jumpPressed: false },
+            firePressed: false,
+            fireHeld: cached.fireHeld,
+            throwFrag: false,
+            throwSmoke: false,
+            digTrench: cached.digTrench,
+            healSelf: cached.healSelf,
+            healTargetId: cached.healTargetId,
+            boardVehicleId: cached.boardVehicleId,
+            exitVehicle: false,
+            issuedOrder: undefined,
+            executionTargetId: null,
+            acceptedSurrenderId: null,
+          };
+        }
         if (ai.issuedOrder) {
           if (s.faction === 'allies') {
             this.alliedOrder = ai.issuedOrder;
@@ -1577,6 +1623,7 @@ export class WorldSimulation {
     }
 
     // 4. Step Supply Crates & Grenades
+    if (prof) perfProbe.add('sim_soldiers', perfProbe.now() - tSol);
     stepSupplyCrates(this.crates, this.soldiers, this.terrain, clampedDt);
     const detonated = stepGrenades(this.grenades, this.terrain, clampedDt);
     for (const g of detonated) {
@@ -1653,7 +1700,9 @@ export class WorldSimulation {
     }
     compactInPlace(this.drones, (d) => d.alive);
 
+    const tProj = prof ? perfProbe.now() : 0;
     this.stepProjectiles(clampedDt);
+    if (prof) perfProbe.add('sim_proj', perfProbe.now() - tProj);
 
     if (this.mode === 'campaign' && this.campaignRoleMode === 'offense' && !this.victory && player?.alive) {
       for (const m of CHECKPOINT_MILESTONES) {
@@ -1687,6 +1736,7 @@ export class WorldSimulation {
     }
 
     // 7. Step Ragdolls & Particles (separate body & severed-part pools; persistent bodies sleep for 60fps!)
+    const tRag = prof ? perfProbe.now() : 0;
     for (const r of this.ragdolls) {
       stepRagdoll(r, this.terrain, clampedDt, (bx, by, vx, vy) =>
         this.spawnBloodParticles(bx, by, vx, vy, 2)
@@ -1721,14 +1771,22 @@ export class WorldSimulation {
       for (let i = 0; i < this.ragdollPartsBuf.length; i++) this.ragdolls.push(this.ragdollPartsBuf[i]);
     }
 
+    if (prof) perfProbe.add('sim_ragdolls', perfProbe.now() - tRag);
+    const tPart = prof ? perfProbe.now() : 0;
     this.stepParticles(clampedDt);
+    if (prof) perfProbe.add('sim_particles', perfProbe.now() - tPart);
     if (this.settings.quality === 'smooth' && this.particles.length > 420) {
       this.particles.splice(0, this.particles.length - 420);
     }
     this.terrain.fadeBloodDecals(clampedDt);
 
     // Prune dead soldiers after their ragdoll has spawned, and keep destroyed vehicle wrecks bounded
-    compactInPlace(this.soldiers, (s) => s.alive || s.isPlayer);
+    this.simFrameCount++;
+    compactInPlace(this.soldiers, (s) => {
+      if (s.alive || s.isPlayer) return true;
+      this.aiDecisionCache.delete(s.id);
+      return false;
+    });
     const wrecks = this.vehicles.filter((v) => v.destroyed);
     if (wrecks.length > 3) {
       const dropIds = new Set(wrecks.slice(0, wrecks.length - 3).map((w) => w.id));
@@ -1736,7 +1794,9 @@ export class WorldSimulation {
     }
 
     // 9. Update Frontline Nodes (MG nest real AI gunnery, heat, capture/flip, AI logistics resupply & repairs!)
+    const tNodes = prof ? perfProbe.now() : 0;
     this.stepFrontlineNodes(clampedDt);
+    if (prof) perfProbe.add('sim_nodes', perfProbe.now() - tNodes);
     for (const n of this.nodes) {
       if (n.kind === 'enemy_hq' && n.hp < n.maxHp * 0.68) {
         const isDestroyed = n.hp <= 0;

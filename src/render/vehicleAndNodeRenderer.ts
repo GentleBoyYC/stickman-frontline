@@ -1,6 +1,7 @@
 import { MAP_ZONES } from '../core/constants';
 import { IFV_DOOR_LOCAL, TANK_HATCH_LOCAL } from '../entities/boarding';
 import { clamp } from '../core/math';
+import { drawCanvasIconBadge, isTouchUI } from '../input/touchGlyphs';
 import type { Drone, FrontlineNode, PlayerNation, Soldier, Vehicle } from '../core/types';
 import type { WorldSimulation } from '../simulation/worldSim';
 import { drawFactionEmblem, drawWavingFlag, resolveVisualFaction } from './flags';
@@ -169,8 +170,19 @@ export function drawFrontlineNodes(
           if (n.faction === 'allies') {
             ctx.font = '600 10px "Segoe UI", sans-serif';
             ctx.fillStyle = '#d9b65c';
-            ctx.textAlign = 'center';
-            ctx.fillText('受损 · [E] 重建', n.x, n.y - 24);
+            if (isTouchUI()) {
+              const midY = n.y - 26;
+              ctx.textBaseline = 'middle';
+              ctx.textAlign = 'right';
+              ctx.fillText('受损 ·', n.x - 10, midY);
+              drawCanvasIconBadge(ctx, n.x - 7, midY, 13, 'interact', '#d4b15e', 'rgba(255,240,195,0.95)', true);
+              ctx.textAlign = 'left';
+              ctx.fillText('重建', n.x + 9, midY);
+              ctx.textBaseline = 'alphabetic';
+            } else {
+              ctx.textAlign = 'center';
+              ctx.fillText('受损 · [E] 重建', n.x, n.y - 24);
+            }
           }
           continue;
         }

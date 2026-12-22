@@ -1,6 +1,7 @@
 import { IFV_DOOR_LOCAL, TANK_HATCH_LOCAL } from '../entities/boarding';
 import { clamp } from '../core/math';
 import { perfProbe } from '../core/perfProbe';
+import { drawCanvasIconBadge, isTouchUI, mapPromptKeyToIcons } from '../input/touchGlyphs';
 import type { PlayerInputState, RagdollBody, Soldier, Vehicle } from '../core/types';
 import type { WorldSimulation } from '../simulation/worldSim';
 import {
@@ -1011,25 +1012,57 @@ export class BattlefieldRenderer {
         ctx.save();
         try {
           ctx.font = '600 12px "Segoe UI", sans-serif';
-          const label = `[${pr.key}] ${pr.label}`;
-          let textW = this.promptWidthCache.get(label);
-          if (textW === undefined) {
-            textW = ctx.measureText(label).width;
-            if (this.promptWidthCache.size >= 128) this.promptWidthCache.clear();
-            this.promptWidthCache.set(label, textW);
+          if (isTouchUI()) {
+            const badges = mapPromptKeyToIcons(pr.key);
+            const cleanText = pr.label;
+            let textW = this.promptWidthCache.get(cleanText);
+            if (textW === undefined) {
+              textW = ctx.measureText(cleanText).width;
+              if (this.promptWidthCache.size >= 128) this.promptWidthCache.clear();
+              this.promptWidthCache.set(cleanText, textW);
+            }
+            const badgeSize = 18;
+            const badgeGap = 3;
+            const badgesW = badges.length * badgeSize + Math.max(0, badges.length - 1) * badgeGap;
+            const pw = badgesW + 6 + textW + 14;
+            const left = pr.worldX - pw * 0.5;
+            const midY = pr.worldY - 12;
+            ctx.fillStyle = 'rgba(14, 17, 20, 0.88)';
+            ctx.strokeStyle = 'rgba(225, 185, 105, 0.72)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(left, midY - 12, pw, 24, 5);
+            ctx.fill();
+            ctx.stroke();
+            let bx = left + 6;
+            for (const b of badges) {
+              bx += drawCanvasIconBadge(ctx, bx, midY, badgeSize, b.icon, b.bg, b.border, b.dark) + badgeGap;
+            }
+            ctx.fillStyle = '#f2e8cf';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(cleanText, bx + 3, midY + 0.5);
+          } else {
+            const label = `[${pr.key}] ${pr.label}`;
+            let textW = this.promptWidthCache.get(label);
+            if (textW === undefined) {
+              textW = ctx.measureText(label).width;
+              if (this.promptWidthCache.size >= 128) this.promptWidthCache.clear();
+              this.promptWidthCache.set(label, textW);
+            }
+            const pw = textW + 16;
+            ctx.fillStyle = 'rgba(14, 17, 20, 0.84)';
+            ctx.strokeStyle = 'rgba(225, 185, 105, 0.65)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(pr.worldX - pw * 0.5, pr.worldY - 22, pw, 22, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#f2e8cf';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, pr.worldX, pr.worldY - 11);
           }
-          const pw = textW + 16;
-          ctx.fillStyle = 'rgba(14, 17, 20, 0.84)';
-          ctx.strokeStyle = 'rgba(225, 185, 105, 0.65)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(pr.worldX - pw * 0.5, pr.worldY - 22, pw, 22, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#f2e8cf';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, pr.worldX, pr.worldY - 11);
         } finally {
           ctx.restore();
         }

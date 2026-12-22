@@ -18,6 +18,7 @@ import {
 } from '../core/letterArchive';
 import type { GameMode, GameSettings } from '../core/settings';
 import type { CampaignRoleMode, MapTheme, PlayerNation, SoldierRole } from '../core/types';
+import { formatPromptHtml } from '../input/touchGlyphs';
 import { TUTORIAL_STEPS, type WorldSimulation } from '../simulation/worldSim';
 import { FACTION_META, getNationalFlagSvg, resolveVisualFaction } from './flags';
 import { PROLOGUE_DURATION } from '../prologue/prologueRenderer';
@@ -213,7 +214,7 @@ export class BattlefieldHUD {
           <div class="memorial-dates" id="memorial-dates"></div>
           <div class="memorial-cause" id="memorial-cause"></div>
         </div>
-        <div class="memorial-hint" id="memorial-hint">按 [空格] 或点击继续</div>
+        <div class="memorial-hint" id="memorial-hint">${this.isTouchCapable ? '轻触屏幕继续' : '按 [空格] 或点击继续'}</div>
       </div>
 
       <div class="overlay-victory hidden" id="victory-overlay">
@@ -401,7 +402,7 @@ export class BattlefieldHUD {
       <button type="button" class="note-toast hidden" id="note-toast">
         <div class="note-toast-meta">
           <span class="note-toast-title" id="note-toast-title"></span>
-          <span class="note-toast-hint">[L] 展开阅读</span>
+          <span class="note-toast-hint">${this.isTouchCapable ? '点按展开阅读' : '[L] 展开阅读'}</span>
         </div>
         <div class="note-toast-summary" id="note-toast-summary"></div>
       </button>
@@ -419,7 +420,7 @@ export class BattlefieldHUD {
           </div>
           <div class="letter-body" id="letter-body"></div>
           <div class="letter-footer">
-            <button type="button" class="letter-close-btn" id="btn-note-close">收起信纸 [L / Esc]</button>
+            <button type="button" class="letter-close-btn" id="btn-note-close">${this.isTouchCapable ? '收起信纸' : '收起信纸 [L / Esc]'}</button>
           </div>
         </div>
       </div>
@@ -549,6 +550,17 @@ export class BattlefieldHUD {
     if (!el || this.lastHud.get(key) === val) return;
     this.lastHud.set(key, val);
     el.textContent = val;
+  }
+
+  private setRichText(key: string, el: HTMLElement | null, val: string): void {
+    const cacheKey = `r:${key}:${this.isTouchCapable ? 1 : 0}`;
+    if (!el || this.lastHud.get(cacheKey) === val) return;
+    this.lastHud.set(cacheKey, val);
+    if (this.isTouchCapable) {
+      el.innerHTML = formatPromptHtml(val, true);
+    } else {
+      el.textContent = val;
+    }
   }
 
   private setToggle(key: string, el: HTMLElement | null, cls: string, flag: boolean): void {
@@ -748,7 +760,7 @@ export class BattlefieldHUD {
       if (!listEl) return;
       const letters = loadCollectedLetters();
       if (letters.length === 0) {
-        listEl.innerHTML = '<div class="archive-empty">尚未拾取任何家书——在战场上靠近信封按 [E] 收集。</div>';
+        listEl.innerHTML = `<div class="archive-empty">${formatPromptHtml('尚未拾取任何家书——在战场上靠近信封按 [E] 收集。', this.isTouchCapable)}</div>`;
         return;
       }
       listEl.innerHTML = letters
@@ -1349,9 +1361,9 @@ export class BattlefieldHUD {
         sim.vehicles.filter((v) => !v.destroyed && v.faction === 'enemies').length +
         ds.spawnQueue.length;
       if (ds.phase === 'prep') {
-        this.setText('t:sec', d.sector, `死守东岸 · 整备 ${Math.max(0, Math.ceil(ds.timer))}s · 余雷${ds.minesLeft} [B]`);
+        this.setRichText('t:sec', d.sector, `死守东岸 · 整备 ${Math.max(0, Math.ceil(ds.timer))}s · 余雷${ds.minesLeft} [B]`);
       } else if (ds.phase === 'lull') {
-        this.setText('t:sec', d.sector, `战歇 ${Math.max(0, Math.ceil(ds.timer))}s · ${lineNames[ds.activeLine]} · 余雷${ds.minesLeft} [B]`);
+        this.setRichText('t:sec', d.sector, `战歇 ${Math.max(0, Math.ceil(ds.timer))}s · ${lineNames[ds.activeLine]} · 余雷${ds.minesLeft} [B]`);
       } else {
         this.setText('t:sec', d.sector, `第 ${ds.wave}/${ds.totalWaves} 波 · ${lineNames[ds.activeLine]} · 敌余 ${aliveEnemies}`);
       }
@@ -1383,7 +1395,7 @@ export class BattlefieldHUD {
       const cur = TUTORIAL_STEPS[clamp(sim.tutorialStep, 0, TUTORIAL_STEPS.length - 1)];
       this.setText('t:ttag', d.tutStepTag, `指引 ${sim.tutorialStep + 1} / ${TUTORIAL_STEPS.length}`);
       this.setText('t:tttl', d.tutTitle, cur.title);
-      this.setText('t:thnt', d.tutHint, cur.hint);
+      this.setRichText('t:thnt', d.tutHint, cur.hint);
       const dotsKey = `${sim.tutorialStep}:${TUTORIAL_STEPS.length}`;
       if (d.tutDots && dotsKey !== this.lastTutDotsKey) {
         this.lastTutDotsKey = dotsKey;
@@ -1398,7 +1410,7 @@ export class BattlefieldHUD {
     const activeEv = sim.events[0];
     const showEv = Boolean(activeEv && !this.titleVisible && !isTutorial);
     if (showEv && activeEv) {
-      this.setText('t:ev', d.event, activeEv.title);
+      this.setRichText('t:ev', d.event, activeEv.title);
     }
     this.setToggle('c:ev', d.event, 'visible', showEv);
 
@@ -1610,7 +1622,7 @@ export class BattlefieldHUD {
         : player.bleedRate > 0.4
         ? '流血 [F包扎]'
         : '';
-    this.setText('t:bl', d.bleed, bleedText);
+    this.setRichText('t:bl', d.bleed, bleedText);
 
     const L = player.limbs;
     let limbsText = '';
@@ -1643,7 +1655,7 @@ export class BattlefieldHUD {
     } else {
       ammoText = `${spec.name}  ${slot.magAmmo} / ${slot.reserveAmmo}`;
     }
-    this.setText('t:am', d.ammo, ammoText);
+    this.setRichText('t:am', d.ammo, ammoText);
 
     if (d.slots) {
       const slotsKey = `${player.activeSlot}:${player.slots.map((s) => s.weaponId).join(',')}`;

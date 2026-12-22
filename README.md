@@ -4,6 +4,13 @@
 
 一款 2D 横版写实火柴人战争游戏（Vite + TypeScript + HTML5 Canvas + Web Audio API）。从后方整备基地出发，经过村落、废墟河谷与焦土弹坑无人区，搭乘步战车/坦克、搬运弹药油料、挖战壕、抢救战友、布雷破障，直至摧毁敌军总指挥部——或在通关后以**赤铁联邦**镜像视角反攻或**四波死守东岸防线**。
 
+## 在线试玩（GitHub Pages）
+
+- **主游戏**：https://gentleboyyc.github.io/stickman-frontline/
+- **独立序幕《灰石之雨》**：https://gentleboyyc.github.io/stickman-frontline/prologue.html
+
+> 每次推送到 `main` 分支都会由 GitHub Actions 自动构建并发布更新。
+
 ## 核心特色
 
 - **沉浸式物理与拟真射击**：程序化骨骼 IK 与地形自适应步态、后坐力上跳与散布衰减、受击部位判定、喷血/断肢/倒地失血动画、近战推击、变力投雷。

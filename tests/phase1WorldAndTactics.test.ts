@@ -203,8 +203,8 @@ describe('Phase 1: Worldbuilding, humanity, and frontline tactics', () => {
     expect(sim.activeNote?.title).toBe(q.title);
     expect(sim.activeNote?.text).toBe(q.text);
 
-    // Advance past note display timer
-    for (let i = 0; i < 400; i++) {
+    // Advance past expandable note preview toast timer (11s)
+    for (let i = 0; i < 800; i++) {
       sim.step(makeInput(player.x, player.y), 1 / 60, 1280, 720);
       if (!sim.activeNote) break;
     }

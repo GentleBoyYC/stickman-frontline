@@ -2,7 +2,7 @@ import { WORLD_WIDTH } from '../core/constants';
 import { clamp, compactInPlace } from '../core/math';
 import type { ArtilleryStrike, DemolitionCharge, Soldier, SoldierRole, Vehicle } from '../core/types';
 import { saySoldierLine } from './ai';
-import { RADIO_BULLETINS } from './dialogueBank';
+import { sharedDialogueRouter } from './dialogueRouter';
 import type { WorldSimulation } from './worldSim';
 export function stepArtillery(sim: WorldSimulation, dt: number): void {
     const remaining: ArtilleryStrike[] = [];
@@ -324,7 +324,7 @@ export function stepSpottersAndLullAmbience(sim: WorldSimulation, player: Soldie
       sim.radioBulletinTimer -= dt;
       if (sim.radioBulletinTimer <= 0) {
         sim.radioBulletinTimer = 58 + Math.random() * 28;
-        const msg = RADIO_BULLETINS[Math.floor(Math.random() * RADIO_BULLETINS.length)];
+        const msg = sharedDialogueRouter.drawRadioBulletin(sim.mapTheme);
         sim.audio.playRadioChatter();
         sim.events.unshift({
           id: Date.now() % 100000,

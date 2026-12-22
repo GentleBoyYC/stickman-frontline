@@ -3,6 +3,7 @@ import { clamp } from '../core/math';
 import type { DefenseSpawnEntry, DefenseState, Soldier, SoldierRole } from '../core/types';
 import { createIFV, createTank } from '../entities/vehicles';
 import { saySoldierLine } from './ai';
+import { sharedDialogueRouter } from './dialogueRouter';
 import type { WorldSimulation } from './worldSim';
 
 export const DEFENSE_HQ_X = 39800;
@@ -281,7 +282,7 @@ export function startNextDefenseWave(sim: WorldSimulation): boolean {
 
   const officer = sim.soldiers.find((s) => s.alive && s.faction === 'allies' && s.role === 'officer');
   if (officer) {
-    saySoldierLine(officer, ds.wave === 4 ? '最后一道总攻！绝不后退半步！' : '敌军压上来了！准备开火！', 3.4, 4);
+    saySoldierLine(officer, ds.wave === 4 ? '最后一道总攻！绝不后退半步！' : sharedDialogueRouter.drawDefenseWaveLine(), 3.4, 4);
   }
   sim.audio.playOfficerWhistle(DEFENSE_LINE_2_X, false);
   return true;

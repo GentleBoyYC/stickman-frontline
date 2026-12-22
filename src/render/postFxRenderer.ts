@@ -2,7 +2,6 @@ import { WEAPON_SPECS } from '../core/constants';
 import { clamp } from '../core/math';
 import type { PlayerInputState, Soldier } from '../core/types';
 import type { WorldSimulation } from '../simulation/worldSim';
-import { resolveVisualFaction } from './flags';
 import { getMapTheme } from './mapThemes';
 import { getCachedRadialGradient } from './textures';
 
@@ -230,39 +229,7 @@ export class PostFxRenderer {
       ctx.restore();
     }
 
-    // Non-intrusive paper slip overlay when reading a leaflet or fallen comrade's letter
-    if (!isTitleMode && sim.activeNote) {
-      const nt = sim.activeNote;
-      const fade = Math.min(clamp(nt.timer / 0.6, 0, 1), clamp((nt.maxTimer - nt.timer + 0.15) / 0.35, 0, 1));
-      ctx.save();
-      try {
-        ctx.globalAlpha = fade;
-        const cardW = Math.min(440, Math.max(260, w - 64));
-        const cardH = 74;
-        const cx = w * 0.5 - cardW * 0.5;
-        const cy = h - 168;
-        ctx.fillStyle = 'rgba(232, 218, 186, 0.94)';
-        const ntCol = nt.faction && resolveVisualFaction(nt.faction, sim.playerNation) === 'enemies' ? '#7e2a28' : '#4a5b3b';
-        ctx.strokeStyle = ntCol;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(cx, cy, cardW, cardH, 5);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = ntCol;
-        ctx.font = '700 12px "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(nt.title, w * 0.5, cy + 22);
-
-        ctx.fillStyle = '#231b15';
-        ctx.font = '500 13px "Microsoft YaHei", serif';
-        ctx.fillText(nt.text, w * 0.5, cy + 48, cardW - 28);
-      } finally {
-        ctx.restore();
-      }
-    }
+    // Note: expandable letter/leaflet preview & full reader now render as interactive DOM UI in BattlefieldHUD.
 
     // Non-intrusive live diagnostic notice ONLY when a world layer actually throws an exception
     if (lastErrorSummary) {

@@ -8,32 +8,24 @@ import type {
   Drone,
   FrontlineNode,
   Grenade,
+  MapTheme,
   Soldier,
   Vehicle,
 } from '../core/types';
 import type { MovementIntent } from '../entities/soldier';
 import type { BattlefieldTerrain } from '../world/terrain';
 import {
-  BASE_PREP_PAIRS,
-  COMBAT_BARKS_ALLIES,
-  COMBAT_BARKS_ENEMIES,
   DESERTER_FLEE_LINES,
   DYING_PLEAS_ALLIES,
   DYING_PLEAS_ENEMIES,
-  ENEMY_CHAT_PAIRS,
-  FRONTLINE_CHAT_PAIRS,
-  HOLD_TRENCH_PAIRS,
-  IFV_RIDE_PAIRS,
-  MARCH_ROAD_LYRICS,
   MED_RESCUE_LINES,
   MG_NEST_LINES,
   MORTAR_WARNINGS,
-  MOURNING_LINES,
   OFFICER_EXECUTE_LINES,
   OFFICER_WARNING_LINES,
   SURRENDER_LINES,
-  VILLAGE_CALM_PAIRS,
 } from './dialogueBank';
+import { sharedDialogueRouter } from './dialogueRouter';
 
 export interface AIDecision {
   intent: MovementIntent;
@@ -113,7 +105,9 @@ function tryTriggerIdleLife(
   soldier: Soldier,
   allSoldiers: Soldier[],
   inVehicle: boolean,
-  isCalm: boolean
+  isCalm: boolean,
+  mapTheme: MapTheme = 'rain',
+  isDefense = false
 ): void {
   // Never chat casually or light a cigarette during active firefights / shelling!
   if (!isCalm) {
@@ -143,18 +137,13 @@ function tryTriggerIdleLife(
         !b.pendingReplyText
     );
     if (buddy) {
-      const pool = inVehicle
-        ? IFV_RIDE_PAIRS
-        : soldier.faction === 'allies' && soldier.x < 3200
-        ? BASE_PREP_PAIRS
-        : soldier.faction === 'allies' && soldier.x >= 3200 && soldier.x < 12000
-        ? VILLAGE_CALM_PAIRS
-        : soldier.faction === 'allies' && soldier.x > 27000
-        ? [...HOLD_TRENCH_PAIRS, ...FRONTLINE_CHAT_PAIRS]
-        : soldier.faction === 'allies'
-        ? FRONTLINE_CHAT_PAIRS
-        : ENEMY_CHAT_PAIRS;
-      const pair = pool[Math.floor(Math.random() * pool.length)];
+      const pair = sharedDialogueRouter.drawChatPair({
+        theme: mapTheme,
+        inVehicle,
+        faction: soldier.faction,
+        x: soldier.x,
+        isDefense,
+      });
       saySoldierLine(soldier, pair[0], 3.3, 1);
       buddy.pendingReplyText = pair[1];
       buddy.pendingReplyTimer = 2.6;
@@ -505,7 +494,9 @@ export function computeSoldierAI(
   battlePhase: 'clash' | 'lull' = 'lull',
   ragdolls: Array<{ faction: Soldier['faction']; isSeveredPart: boolean; nodes: Array<{ x: number; y: number }> }> = [],
   mines: BattlefieldMine[] = [],
-  mgReloadTimer?: Map<number, number>
+  mgReloadTimer?: Map<number, number>,
+  mapTheme: MapTheme = 'rain',
+  isDefense = false
 ): AIDecision {
   const decision: AIDecision = {
     intent: { moveX: 0, sprint: false, jumpPressed: false, dropDown: false },
@@ -713,7 +704,7 @@ export function computeSoldierAI(
       markAiDismounted(soldier.id);
       decision.exitVehicle = true;
     } else {
-      tryTriggerIdleLife(soldier, allSoldiers, true, isCalm);
+      tryTriggerIdleLife(soldier, allSoldiers, true, isCalm, mapTheme, isDefense);
     }
     return decision;
   }
@@ -735,7 +726,7 @@ export function computeSoldierAI(
       } else {
         soldier.facing = -1;
         soldier.aimAngle = Math.PI;
-        tryTriggerIdleLife(soldier, allSoldiers, false, true);
+        tryTriggerIdleLife(soldier, allSoldiers, false, true, mapTheme, isDefense);
       }
       soldier.aiVisualCarry = 'none';
     } else if (soldier.role === 'mg_gunner') {
@@ -750,7 +741,7 @@ export function computeSoldierAI(
       } else {
         soldier.aiVisualCarry = 'none';
         soldier.stance = 'crouch';
-        tryTriggerIdleLife(soldier, allSoldiers, false, true);
+        tryTriggerIdleLife(soldier, allSoldiers, false, true, mapTheme, isDefense);
       }
     } else if (soldier.role === 'rifleman') {
       // Shuttles olive shell cases between Ammo Bunker and Tank!
@@ -764,7 +755,7 @@ export function computeSoldierAI(
       } else {
         soldier.aiVisualCarry = 'none';
         soldier.stance = 'crouch';
-        tryTriggerIdleLife(soldier, allSoldiers, false, true);
+        tryTriggerIdleLife(soldier, allSoldiers, false, true, mapTheme, isDefense);
       }
     } else if (soldier.role === 'medic') {
       // Medic carries white medical kit between aid tent and staging squad!
@@ -777,7 +768,7 @@ export function computeSoldierAI(
         soldier.stance = 'stand';
       } else {
         soldier.aiVisualCarry = 'none';
-        tryTriggerIdleLife(soldier, allSoldiers, false, true);
+        tryTriggerIdleLife(soldier, allSoldiers, false, true, mapTheme, isDefense);
       }
     } else {
       soldier.aiVisualCarry = 'none';
@@ -1149,6 +1140,10 @@ export function computeSoldierAI(
     soldier.aimAngle = lerpAngle(soldier.aimAngle, aim, 1 - Math.exp(-12 * dt));
     soldier.facing = targetDrone.x >= soldier.x ? 1 : -1;
     soldier.stance = 'stand';
+    if (soldier.aiBarkTimer <= 0 && Math.random() < dt * 0.45) {
+      soldier.aiBarkTimer = 9;
+      saySoldierLine(soldier, sharedDialogueRouter.drawDroneSpottedLine(), 2.4, 3);
+    }
     if (
       soldier.fireCooldown <= 0 &&
       !soldier.reloading &&
@@ -1187,8 +1182,8 @@ export function computeSoldierAI(
       decision.intent.sprint = true;
       soldier.stance = 'stand';
       if (soldier.aiBarkTimer <= 0) {
-        soldier.aiBarkTimer = 5;
-        saySoldierLine(soldier, '敌军坦克压过来了！快避开！', 2.4, 3);
+        soldier.aiBarkTimer = 6;
+        saySoldierLine(soldier, sharedDialogueRouter.drawTankSpottedLine(), 2.4, 3);
       }
       return decision;
     }
@@ -1434,9 +1429,20 @@ export function computeSoldierAI(
       soldier.aiBarkTimer <= 0 &&
       Math.random() < dt * 0.05
     ) {
+      const curSlot = soldier.slots[soldier.activeSlot];
+      const lowAmmo =
+        curSlot &&
+        curSlot.weaponId !== 'shovel' &&
+        curSlot.reserveAmmo <= WEAPON_SPECS[curSlot.weaponId].magSize;
       soldier.aiBarkTimer = 11 + Math.random() * 9;
-      const lines = soldier.faction === 'allies' ? COMBAT_BARKS_ALLIES : COMBAT_BARKS_ENEMIES;
-      saySoldierLine(soldier, pickLine(lines, tickSeed), 2.2, 1);
+      saySoldierLine(
+        soldier,
+        lowAmmo
+          ? sharedDialogueRouter.drawLowAmmoLine()
+          : sharedDialogueRouter.drawCombatBark(mapTheme, soldier.faction),
+        2.3,
+        lowAmmo ? 2 : 1
+      );
     }
   } else {
     // 11. Out of direct contact: stay in Squad formation & sector garrison instead of piling into one spot!
@@ -1531,7 +1537,7 @@ export function computeSoldierAI(
         soldier.mourningTimer = 2.6;
         soldier.aiBarkTimer = 16;
         soldier.facing = body.nodes[0].x >= soldier.x ? 1 : -1;
-        saySoldierLine(soldier, pickLine(MOURNING_LINES, soldier.id), 2.8, 2);
+        saySoldierLine(soldier, sharedDialogueRouter.drawMourningLine(mapTheme), 2.8, 2);
         return decision;
       }
     }
@@ -1575,7 +1581,7 @@ export function computeSoldierAI(
       soldier.stance = 'stand';
       if (isMarchRoad && soldier.aiBarkTimer <= 0 && Math.random() < dt * 0.25) {
         soldier.aiBarkTimer = 7.0 + Math.random() * 5;
-        saySoldierLine(soldier, MARCH_ROAD_LYRICS[(Math.floor(Date.now() / 4200) + soldier.id) % MARCH_ROAD_LYRICS.length], 3.1, 1);
+        saySoldierLine(soldier, sharedDialogueRouter.drawMarchLine(mapTheme), 3.1, 1);
       }
     } else {
       if (inCoverDepth < 12 && soldier.slots.some((s) => s.weaponId === 'shovel') && soldier.x > 18400 && Math.random() < dt * 0.14) {
@@ -1585,7 +1591,7 @@ export function computeSoldierAI(
       } else {
         soldier.stance = inCoverDepth > 15 ? 'crouch' : 'stand';
       }
-      tryTriggerIdleLife(soldier, allSoldiers, false, isCalm);
+      tryTriggerIdleLife(soldier, allSoldiers, false, isCalm, mapTheme, isDefense);
     }
 
     const restAim = enemyDir === 1 ? 0 : Math.PI;

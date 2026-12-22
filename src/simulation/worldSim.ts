@@ -33,6 +33,7 @@ import {
 } from './defenseMode';
 import type {
   ActiveCommandOrder,
+  ActiveNote,
   ArtilleryStrike,
   BattlefieldMine,
   CampaignRoleMode,
@@ -73,12 +74,8 @@ import { updateSoldierSkeleton } from '../entities/skeleton';
 import { createIFV, createTank, stepVehicle } from '../entities/vehicles';
 import { applyDamageToSoldier } from '../entities/weapons';
 import { computeSoldierAI, saySoldierLine, type AIDecision } from './ai';
-import {
-  LEAFLET_QUOTES,
-  LETTER_EXCERPTS,
-  VICTORY_CHEER_LINES,
-  WITNESS_LOSS_LINES,
-} from './dialogueBank';
+import { WITNESS_LOSS_LINES } from './dialogueBank';
+import { sharedDialogueRouter } from './dialogueRouter';
 import { WarDirector } from './director';
 import { evaluatePlayerInteractions as resolvePlayerInteractions } from './playerInteractions';
 import {
@@ -224,7 +221,7 @@ export class WorldSimulation {
   public pickups: LootPickup[] = [];
   public footprints: MudFootprint[] = [];
   public demolitionCharges: DemolitionCharge[] = [];
-  public activeNote: { title: string; text: string; faction?: Faction; timer: number; maxTimer: number } | null = null;
+  public activeNote: ActiveNote | null = null;
   public lettersCollected = 0;
   public leafletsRead = 0;
   public squadTotalCount = 0;
@@ -1216,8 +1213,21 @@ export class WorldSimulation {
               });
             }
             const dropX = clamp(rp.x + (Math.random() - 0.5) * 80, 1400, WORLD_WIDTH - 400);
-            const q = LEAFLET_QUOTES[Math.floor(Math.random() * LEAFLET_QUOTES.length)];
-            this.spawnSpecialPickup('leaflet', dropX, this.playerNation === 'rediron' ? 'allies' : q.faction, q.title, q.text);
+            const lf = sharedDialogueRouter.drawLeaflet(this.playerNation === 'rediron' ? 'allies' : 'enemies');
+            this.spawnSpecialPickup(
+              'leaflet',
+              dropX,
+              this.playerNation === 'rediron' ? 'allies' : lf.faction,
+              lf.title,
+              lf.body.join('\n\n'),
+              undefined,
+              {
+                entryId: lf.id,
+                summary: lf.summary,
+                body: lf.body,
+                dateLabel: this.mapTheme === 'winter' ? '寒冬空投传单' : '冷雨夜空投传单',
+              }
+            );
           }
         }
         if (Math.abs(rp.x - this.cameraX) > 1900) {
@@ -1444,7 +1454,9 @@ export class WorldSimulation {
             this.director.battlePhase,
             this.ragdolls,
             this.mines,
-            this.mgReloadTimer
+            this.mgReloadTimer,
+            this.mapTheme,
+            this.campaignRoleMode === 'defense'
           );
           if (prof) perfProbe.add('sim_ai', perfProbe.now() - tAi);
           this.aiDecisionCache.set(s.id, ai);
@@ -2409,7 +2421,7 @@ export class WorldSimulation {
         s.morale = 0;
         s.desertionState = Math.random() < 0.55 ? 'surrendered' : 'fleeing';
       } else if (!s.isPlayer && Math.abs(s.x - hqX) < 1500) {
-        saySoldierLine(s, VICTORY_CHEER_LINES[s.id % VICTORY_CHEER_LINES.length], 4.5, 5);
+        saySoldierLine(s, sharedDialogueRouter.drawVictoryCheer(this.mapTheme), 4.5, 5);
       }
     }
 
@@ -2483,8 +2495,23 @@ export class WorldSimulation {
       });
     }
     if (s.faction === 'allies' && !s.isPlayer && Math.random() < 0.35) {
-      const text = LETTER_EXCERPTS[(s.id + this.lettersCollected) % LETTER_EXCERPTS.length];
-      this.spawnSpecialPickup('letter', s.x + 8, 'allies', `${s.name}的家书`, text, s.name);
+      const letterFaction: Faction = this.playerNation === 'rediron' ? 'enemies' : 'allies';
+      const letter = sharedDialogueRouter.drawLetter(letterFaction);
+      this.spawnSpecialPickup(
+        'letter',
+        s.x + 8,
+        letterFaction,
+        letter.title,
+        letter.body.join('\n\n'),
+        s.name,
+        {
+          entryId: letter.id,
+          summary: letter.summary,
+          body: letter.body,
+          recipient: letter.recipient,
+          dateLabel: letter.dateLabel,
+        }
+      );
     }
   }
 
@@ -2506,7 +2533,14 @@ export class WorldSimulation {
     faction: Faction,
     title: string,
     text: string,
-    senderName?: string
+    senderName?: string,
+    meta?: {
+      entryId?: string;
+      summary?: string;
+      body?: string[];
+      recipient?: string;
+      dateLabel?: string;
+    }
   ): LootPickup {
     if (this.pickups.length >= 36) this.pickups.shift();
     const pk: LootPickup = {
@@ -2516,9 +2550,14 @@ export class WorldSimulation {
       y: this.terrain.getTerrainY(x),
       life: 160,
       faction,
+      entryId: meta?.entryId,
       title,
       text,
+      summary: meta?.summary,
+      body: meta?.body,
       senderName,
+      recipient: meta?.recipient,
+      dateLabel: meta?.dateLabel,
     };
     this.pickups.push(pk);
     return pk;

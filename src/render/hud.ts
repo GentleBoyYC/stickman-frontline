@@ -3,6 +3,7 @@ import { clamp } from '../core/math';
 import { loadCampaignProgress } from '../core/campaignProgress';
 import { loadCheckpoint, type CampaignCheckpoint } from '../core/checkpoint';
 import { loadMemorialWall } from '../core/memorialWall';
+import { loadCollectedLetters, type CollectedLetterRecord } from '../core/letterArchive';
 import type { GameMode, GameSettings } from '../core/settings';
 import type { CampaignRoleMode, MapTheme, PlayerNation, SoldierRole } from '../core/types';
 import { TUTORIAL_STEPS, type WorldSimulation } from '../simulation/worldSim';
@@ -38,7 +39,20 @@ export class BattlefieldHUD {
   private redIronMenuOpen = false;
   private prologueVisible = false;
   private archiveVisible = false;
+  private archiveTab: 'wall' | 'letters' = 'wall';
   private roleVisible = false;
+  private noteExpanded = false;
+  private lastNoteKey = '';
+  private currentNoteData: {
+    kind: 'letter' | 'leaflet';
+    faction: 'allies' | 'enemies';
+    title: string;
+    sender: string;
+    recipient: string;
+    dateLabel: string;
+    summary: string;
+    body: string[];
+  } | null = null;
   private selectedMapTheme: MapTheme = 'rain';
   private settings: GameSettings;
   private controlsVisible = true;
@@ -99,6 +113,10 @@ export class BattlefieldHUD {
     prologuePlayBtn: HTMLElement | null;
     prologueMuteBtn: HTMLElement | null;
     prologueEndActions: HTMLElement | null;
+    noteToast: HTMLElement | null;
+    noteToastTitle: HTMLElement | null;
+    noteToastSummary: HTMLElement | null;
+    noteModal: HTMLElement | null;
   };
   private callbacks: HUDCallbacks | null = null;
 
@@ -310,10 +328,46 @@ export class BattlefieldHUD {
               <div class="archive-nation-desc">界河东岸重工业矿业联邦 · 矿脉衰竭与寒冬逼迫其冒险越过灰石河谷。</div>
             </div>
           </div>
-          <div class="archive-wall-header">永久阵亡纪念墙（跨局保留 · 2026.12.19）</div>
-          <div class="archive-wall-list" id="archive-wall-list"></div>
+          <div class="archive-tabs">
+            <button type="button" class="archive-tab active" id="tab-archive-wall">阵亡纪念墙</button>
+            <button type="button" class="archive-tab" id="tab-archive-letters">收集的家书</button>
+          </div>
+          <div id="archive-wall-pane">
+            <div class="archive-wall-header">永久阵亡纪念墙（跨局保留 · 2026.12.19）</div>
+            <div class="archive-wall-list" id="archive-wall-list"></div>
+          </div>
+          <div id="archive-letters-pane" class="hidden">
+            <div class="archive-wall-header">未寄出的前线家书（点击可展开全文阅读）</div>
+            <div class="archive-wall-list" id="archive-letters-list"></div>
+          </div>
           <div class="modal-footer">
             <button class="btn-start" id="btn-archive-close">返回</button>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="note-toast hidden" id="note-toast">
+        <div class="note-toast-meta">
+          <span class="note-toast-title" id="note-toast-title"></span>
+          <span class="note-toast-hint">[L] 展开阅读</span>
+        </div>
+        <div class="note-toast-summary" id="note-toast-summary"></div>
+      </button>
+
+      <div class="overlay-modal hidden" id="note-modal">
+        <div class="letter-paper" id="letter-paper">
+          <div class="letter-seal" id="letter-seal">青原</div>
+          <div class="letter-header">
+            <h2 class="letter-title" id="letter-title"></h2>
+            <div class="letter-meta-row">
+              <span id="letter-sender"></span>
+              <span id="letter-date"></span>
+            </div>
+            <div class="letter-recipient" id="letter-recipient"></div>
+          </div>
+          <div class="letter-body" id="letter-body"></div>
+          <div class="letter-footer">
+            <button type="button" class="letter-close-btn" id="btn-note-close">收起信纸 [L / Esc]</button>
           </div>
         </div>
       </div>
@@ -430,6 +484,10 @@ export class BattlefieldHUD {
       prologuePlayBtn: q('#btn-prologue-play'),
       prologueMuteBtn: q('#btn-prologue-mute'),
       prologueEndActions: q('#prologue-end-actions'),
+      noteToast: q('#note-toast'),
+      noteToastTitle: q('#note-toast-title'),
+      noteToastSummary: q('#note-toast-summary'),
+      noteModal: q('#note-modal'),
     };
     this.syncSettingsControls();
   }
@@ -583,10 +641,106 @@ export class BattlefieldHUD {
         )
         .join('');
     };
+    const renderArchiveLetters = () => {
+      const listEl = this.root.querySelector('#archive-letters-list');
+      if (!listEl) return;
+      const letters = loadCollectedLetters();
+      if (letters.length === 0) {
+        listEl.innerHTML = '<div class="archive-empty">尚未拾取任何家书——在战场上靠近信封按 [E] 收集。</div>';
+        return;
+      }
+      listEl.innerHTML = letters
+        .map(
+          (l, idx) =>
+            `<button type="button" class="archive-letter-row" data-letter-idx="${idx}"><strong>${l.faction === 'enemies' ? '赤铁' : '青原'} · ${l.title}</strong><span>${l.summary}</span><em>${l.sender} · ${l.dateLabel}</em></button>`
+        )
+        .join('');
+    };
+    const syncArchiveTab = () => {
+      const isWall = this.archiveTab === 'wall';
+      this.root.querySelector('#tab-archive-wall')?.classList.toggle('active', isWall);
+      this.root.querySelector('#tab-archive-letters')?.classList.toggle('active', !isWall);
+      this.root.querySelector('#archive-wall-pane')?.classList.toggle('hidden', !isWall);
+      this.root.querySelector('#archive-letters-pane')?.classList.toggle('hidden', isWall);
+      if (isWall) renderArchiveWall();
+      else renderArchiveLetters();
+    };
+    const openExpandedNote = (data: {
+      kind: 'letter' | 'leaflet';
+      faction: 'allies' | 'enemies';
+      title: string;
+      sender: string;
+      recipient: string;
+      dateLabel: string;
+      summary: string;
+      body: string[];
+    }) => {
+      this.currentNoteData = data;
+      this.noteExpanded = true;
+      const paper = this.root.querySelector('#letter-paper');
+      paper?.classList.toggle('is-rediron', data.faction === 'enemies');
+      const seal = this.root.querySelector('#letter-seal');
+      if (seal) seal.textContent = data.faction === 'enemies' ? '赤铁' : '青原';
+      const titleEl = this.root.querySelector('#letter-title');
+      if (titleEl) titleEl.textContent = data.title;
+      const senderEl = this.root.querySelector('#letter-sender');
+      if (senderEl) senderEl.textContent = data.kind === 'leaflet' ? '战场空投印刷件' : `寄信人：${data.sender}`;
+      const dateEl = this.root.querySelector('#letter-date');
+      if (dateEl) dateEl.textContent = data.dateLabel;
+      const recEl = this.root.querySelector('#letter-recipient');
+      if (recEl) recEl.textContent = data.kind === 'leaflet' ? '' : `致：${data.recipient}`;
+      const bodyEl = this.root.querySelector('#letter-body');
+      if (bodyEl) {
+        bodyEl.innerHTML = data.body
+          .map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
+          .join('');
+      }
+      this.dom.noteToast?.classList.add('hidden');
+      this.dom.noteModal?.classList.remove('hidden');
+    };
+    const closeExpandedNote = () => {
+      this.noteExpanded = false;
+      this.dom.noteModal?.classList.add('hidden');
+    };
+
     this.root.querySelector('#btn-open-archive')?.addEventListener('click', () => {
       this.archiveVisible = true;
-      renderArchiveWall();
+      this.archiveTab = 'wall';
+      syncArchiveTab();
       this.root.querySelector('#archive-overlay')?.classList.remove('hidden');
+    });
+    this.root.querySelector('#tab-archive-wall')?.addEventListener('click', () => {
+      this.archiveTab = 'wall';
+      syncArchiveTab();
+    });
+    this.root.querySelector('#tab-archive-letters')?.addEventListener('click', () => {
+      this.archiveTab = 'letters';
+      syncArchiveTab();
+    });
+    this.root.querySelector('#archive-letters-list')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('[data-letter-idx]') as HTMLElement | null;
+      if (!btn) return;
+      const idx = Number(btn.dataset.letterIdx);
+      const list: CollectedLetterRecord[] = loadCollectedLetters();
+      const l = list[idx];
+      if (!l) return;
+      openExpandedNote({
+        kind: 'letter',
+        faction: l.faction,
+        title: l.title,
+        sender: l.sender,
+        recipient: l.recipient,
+        dateLabel: l.dateLabel,
+        summary: l.summary,
+        body: l.body,
+      });
+    });
+    this.root.querySelector('#note-toast')?.addEventListener('click', () => {
+      if (this.currentNoteData) openExpandedNote(this.currentNoteData);
+    });
+    this.root.querySelector('#btn-note-close')?.addEventListener('click', closeExpandedNote);
+    this.root.querySelector('#note-modal')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeExpandedNote();
     });
     this.root.querySelector('#btn-archive-close')?.addEventListener('click', () => {
       this.archiveVisible = false;
@@ -768,14 +922,23 @@ export class BattlefieldHUD {
         }
         return;
       }
-      if (e.code === 'KeyH' && !this.titleVisible) {
+      if (e.code === 'KeyL' && !this.titleVisible && !this.pauseVisible && !this.settingsVisible) {
+        if (this.noteExpanded) {
+          closeExpandedNote();
+        } else if (this.currentNoteData && !this.dom.noteToast?.classList.contains('hidden')) {
+          openExpandedNote(this.currentNoteData);
+        }
+      }
+      if (e.code === 'KeyH' && !this.titleVisible && !this.noteExpanded) {
         this.controlsVisible = !this.controlsVisible;
         this.settings.showKeyHints = this.controlsVisible;
         this.root.querySelector('#hud-keys')?.classList.toggle('hidden', !this.controlsVisible);
         this.emitSettings();
       }
       if (e.code === 'Escape') {
-        if (this.roleVisible) {
+        if (this.noteExpanded) {
+          closeExpandedNote();
+        } else if (this.roleVisible) {
           this.roleVisible = false;
           this.root.querySelector('#role-overlay')?.classList.add('hidden');
         } else if (this.archiveVisible) {
@@ -907,7 +1070,15 @@ export class BattlefieldHUD {
   }
 
   public isMenuBlockingInput(): boolean {
-    return this.titleVisible || this.pauseVisible || this.settingsVisible || this.prologueVisible || this.archiveVisible || this.roleVisible;
+    return (
+      this.titleVisible ||
+      this.pauseVisible ||
+      this.settingsVisible ||
+      this.prologueVisible ||
+      this.archiveVisible ||
+      this.roleVisible ||
+      this.noteExpanded
+    );
   }
 
   public update(sim: WorldSimulation): void {
@@ -1023,6 +1194,33 @@ export class BattlefieldHUD {
     // Victory / Defeat / Tutorial Complete overlay
     if ((sim.victory || sim.defeat || (isTutorial && sim.tutorialCompleted)) && !this.titleVisible) {
       this.setToggle('h:dth', d.deathOverlay, 'hidden', true);
+
+    // Expandable Letter / Leaflet Preview Toast (clicking or pressing [L] opens full scrollable parchment)
+    if (!this.titleVisible && sim.activeNote && !this.noteExpanded) {
+      const nt = sim.activeNote;
+      const nKey = `${nt.entryId ?? nt.title}:${nt.text.slice(0, 24)}`;
+      if (nKey !== this.lastNoteKey) {
+        this.lastNoteKey = nKey;
+        const visualFac = nt.faction ? resolveVisualFaction(nt.faction, sim.playerNation) : 'allies';
+        this.currentNoteData = {
+          kind: nt.kind ?? (nt.sender ? 'letter' : 'leaflet'),
+          faction: visualFac,
+          title: nt.title,
+          sender: nt.sender ?? '前线士兵',
+          recipient: nt.recipient ?? '家人',
+          dateLabel: nt.dateLabel ?? (sim.mapTheme === 'winter' ? '寒冬前线' : '冷雨前线'),
+          summary: nt.summary ?? nt.text.replace(/\n+/g, ' ').slice(0, 42),
+          body: nt.body && nt.body.length > 0 ? nt.body : nt.text.split(/\n+/).filter(Boolean),
+        };
+        this.setText('t:ntt', d.noteToastTitle, nt.title);
+        this.setText('t:nts', d.noteToastSummary, this.currentNoteData.summary);
+        d.noteToast?.classList.toggle('is-rediron', visualFac === 'enemies');
+      }
+      this.setToggle('h:ntt', d.noteToast, 'hidden', false);
+    } else if (!this.noteExpanded) {
+      this.setToggle('h:ntt', d.noteToast, 'hidden', true);
+      if (!sim.activeNote) this.lastNoteKey = '';
+    }
       const ready = isTutorial ? true : sim.victory ? sim.victoryTimer > 2.2 : sim.defeatTimer > 1.8;
       if (ready) {
         this.setToggle('h:vic', d.victoryOverlay, 'hidden', false);
@@ -1076,15 +1274,22 @@ export class BattlefieldHUD {
           const squadLine = ` · 第1班存活 ${squadAlive}/${sim.squadTotalCount} 人` +
             (sim.lettersCollected > 0 ? ` · 带回未寄家书 ${sim.lettersCollected} 封` : '') +
             (sim.justUnlockedRedIron ? ' · 已解锁「赤铁联邦」镜像战役！' : '');
+          const isWinSnow = sim.mapTheme === 'winter';
           this.setText(
             't:vsub',
             d.victorySub,
             (sim.defeat
-              ? '青原军队突破了最后一道掩体，东岸阵地沉入雨夜'
+              ? isWinSnow
+                ? '青原军队突破了最后一道掩体，东岸阵地沉入风雪'
+                : '青原军队突破了最后一道掩体，东岸阵地沉入雨夜'
               : sim.playerSacrificedAtVictory
               ? '你在最后的爆炸声中倒下，但防线已被彻底撕开'
               : sim.campaignRoleMode === 'defense'
-              ? '炮声停息，东岸的红铁旗仍在冷雨中飘扬'
+              ? isWinSnow
+                ? '炮声停息，东岸的红铁旗仍在风雪中飘扬'
+                : '炮声停息，东岸的红铁旗仍在冷雨中飘扬'
+              : isWinSnow
+              ? '前线硝烟暂歇，幸存的战友在落雪中抬头望向远方'
               : '前线硝烟暂歇，幸存的战友在雨中抬头望向远方') + squadLine
           );
         }
@@ -1103,10 +1308,64 @@ export class BattlefieldHUD {
         this.setToggle('c:mh', d.memorialHint, 'visible', sim.playerDeathTimer > 1.8);
       } else {
         this.setToggle('h:dth', d.deathOverlay, 'hidden', true);
+
+    // Expandable Letter / Leaflet Preview Toast (clicking or pressing [L] opens full scrollable parchment)
+    if (!this.titleVisible && sim.activeNote && !this.noteExpanded) {
+      const nt = sim.activeNote;
+      const nKey = `${nt.entryId ?? nt.title}:${nt.text.slice(0, 24)}`;
+      if (nKey !== this.lastNoteKey) {
+        this.lastNoteKey = nKey;
+        const visualFac = nt.faction ? resolveVisualFaction(nt.faction, sim.playerNation) : 'allies';
+        this.currentNoteData = {
+          kind: nt.kind ?? (nt.sender ? 'letter' : 'leaflet'),
+          faction: visualFac,
+          title: nt.title,
+          sender: nt.sender ?? '前线士兵',
+          recipient: nt.recipient ?? '家人',
+          dateLabel: nt.dateLabel ?? (sim.mapTheme === 'winter' ? '寒冬前线' : '冷雨前线'),
+          summary: nt.summary ?? nt.text.replace(/\n+/g, ' ').slice(0, 42),
+          body: nt.body && nt.body.length > 0 ? nt.body : nt.text.split(/\n+/).filter(Boolean),
+        };
+        this.setText('t:ntt', d.noteToastTitle, nt.title);
+        this.setText('t:nts', d.noteToastSummary, this.currentNoteData.summary);
+        d.noteToast?.classList.toggle('is-rediron', visualFac === 'enemies');
+      }
+      this.setToggle('h:ntt', d.noteToast, 'hidden', false);
+    } else if (!this.noteExpanded) {
+      this.setToggle('h:ntt', d.noteToast, 'hidden', true);
+      if (!sim.activeNote) this.lastNoteKey = '';
+    }
       }
       return;
     }
     this.setToggle('h:dth', d.deathOverlay, 'hidden', true);
+
+    // Expandable Letter / Leaflet Preview Toast (clicking or pressing [L] opens full scrollable parchment)
+    if (!this.titleVisible && sim.activeNote && !this.noteExpanded) {
+      const nt = sim.activeNote;
+      const nKey = `${nt.entryId ?? nt.title}:${nt.text.slice(0, 24)}`;
+      if (nKey !== this.lastNoteKey) {
+        this.lastNoteKey = nKey;
+        const visualFac = nt.faction ? resolveVisualFaction(nt.faction, sim.playerNation) : 'allies';
+        this.currentNoteData = {
+          kind: nt.kind ?? (nt.sender ? 'letter' : 'leaflet'),
+          faction: visualFac,
+          title: nt.title,
+          sender: nt.sender ?? '前线士兵',
+          recipient: nt.recipient ?? '家人',
+          dateLabel: nt.dateLabel ?? (sim.mapTheme === 'winter' ? '寒冬前线' : '冷雨前线'),
+          summary: nt.summary ?? nt.text.replace(/\n+/g, ' ').slice(0, 42),
+          body: nt.body && nt.body.length > 0 ? nt.body : nt.text.split(/\n+/).filter(Boolean),
+        };
+        this.setText('t:ntt', d.noteToastTitle, nt.title);
+        this.setText('t:nts', d.noteToastSummary, this.currentNoteData.summary);
+        d.noteToast?.classList.toggle('is-rediron', visualFac === 'enemies');
+      }
+      this.setToggle('h:ntt', d.noteToast, 'hidden', false);
+    } else if (!this.noteExpanded) {
+      this.setToggle('h:ntt', d.noteToast, 'hidden', true);
+      if (!sim.activeNote) this.lastNoteKey = '';
+    }
 
     const hpPct = `${Math.round(clamp((player.hp / player.maxHp) * 100, 0, 100))}%`;
     this.setStyle('s:hpw', d.hpFill, 'width', hpPct);

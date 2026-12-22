@@ -1,4 +1,5 @@
 import { MAP_ZONES, WEAPON_SPECS } from '../core/constants';
+import { recordCollectedLetter } from '../core/letterArchive';
 import { clamp } from '../core/math';
 import type { PlayerInputState, Soldier, SupplyCrate } from '../core/types';
 import { saySoldierLine } from './ai';
@@ -456,22 +457,51 @@ export function evaluatePlayerInteractions(
             }
           } else if (pk.kind === 'leaflet') {
             sim.leafletsRead += 1;
+            const body = pk.body && pk.body.length > 0 ? pk.body : pk.text ? [pk.text] : [];
             sim.activeNote = {
+              entryId: pk.entryId,
+              kind: 'leaflet',
               title: pk.title ?? '战场空投传单',
-              text: pk.text ?? '',
+              text: pk.text ?? body.join('\n\n'),
+              summary: pk.summary ?? (pk.text ?? '').slice(0, 42),
+              body,
               faction: pk.faction,
-              timer: 6.2,
-              maxTimer: 6.2,
+              timer: 11,
+              maxTimer: 11,
             };
           } else if (pk.kind === 'letter') {
             sim.lettersCollected += 1;
+            const body = pk.body && pk.body.length > 0 ? pk.body : pk.text ? [pk.text] : [];
+            const sender = pk.senderName ?? '战友';
+            const title = pk.body && pk.body.length > 0 && pk.title ? pk.title : `${sender}未寄出的家书`;
+            const summary = pk.summary ?? (pk.text ?? '').slice(0, 42);
+            const faction = pk.faction ?? 'allies';
             sim.activeNote = {
-              title: `${pk.senderName ?? '战友'}未寄出的家书`,
-              text: pk.text ?? '',
-              faction: 'allies',
-              timer: 6.5,
-              maxTimer: 6.5,
+              entryId: pk.entryId,
+              kind: 'letter',
+              title,
+              text: pk.text ?? body.join('\n\n'),
+              summary,
+              body,
+              sender,
+              recipient: pk.recipient,
+              dateLabel: pk.dateLabel,
+              faction,
+              timer: 12,
+              maxTimer: 12,
             };
+            if (body.length > 0) {
+              recordCollectedLetter({
+                id: pk.entryId ?? `${sender}:${title}:${(pk.text ?? '').slice(0, 20)}`,
+                faction,
+                title,
+                sender,
+                recipient: pk.recipient ?? '家人',
+                dateLabel: pk.dateLabel ?? '前线来信',
+                summary,
+                body,
+              });
+            }
             saySoldierLine(player, '收好了……等打完一定替你寄回去。', 3.0, 3);
           }
           sim.pickups.splice(nearLootIdx, 1);

@@ -599,9 +599,29 @@ export interface LootPickup {
   y: number;
   life: number;
   faction?: Faction;
+  entryId?: string;
   title?: string;
   text?: string;
+  summary?: string;
+  body?: string[];
   senderName?: string;
+  recipient?: string;
+  dateLabel?: string;
+}
+
+export interface ActiveNote {
+  entryId?: string;
+  kind?: 'letter' | 'leaflet';
+  title: string;
+  text: string;
+  summary?: string;
+  body?: string[];
+  sender?: string;
+  recipient?: string;
+  dateLabel?: string;
+  faction?: Faction;
+  timer: number;
+  maxTimer: number;
 }
 
 export interface DemolitionCharge {

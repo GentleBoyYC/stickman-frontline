@@ -244,8 +244,10 @@ export class BattlefieldHUD {
 
       <div class="overlay-title" id="title-overlay">
         <div class="title-card">
-          <div class="title-emblem">前线纪实 · 泥泞与硝烟</div>
-          <h1>火柴人战线</h1>
+          <div class="title-emblem">前线纪实 · 火柴人战线：泥泞与硝烟</div>
+          <h1 class="title-carved-h1" aria-label="STICKMAN WORLD WAR">
+            <img id="menu-carved-title" class="menu-carved-title" src="./brand/stickman-world-war-logo-stacked.png" alt="STICKMAN WORLD WAR" draggable="false" />
+          </h1>
           <p class="title-sub">绵延战线与冷雨之间，你只是大时代炮火中的一员</p>
 
           <div class="menu-stack" id="menu-main-panel">

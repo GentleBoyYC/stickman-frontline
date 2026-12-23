@@ -1,4 +1,8 @@
-# 火柴人战线：泥泞与硝烟
+# STICKMAN WORLD WAR · 火柴人战线：泥泞与硝烟
+
+<p align="center">
+  <img src="./poster-studio/exports/stickman-world-war-cover-1920x1080.png" alt="STICKMAN WORLD WAR Official Cover" width="100%" />
+</p>
 
 > 绵延 42km 的冷雨战线与硝烟之间，你只是这场战争中的普通一员。
 
@@ -66,7 +70,9 @@ npx vitest run
 - `src/core/`：常量、类型、存档检查点、战役解锁、纪念名单与纪念墙
 - `src/entities/`：士兵骨骼、武器弹道、载具、无人机、布娃娃与上下车动画
 - `src/simulation/`：世界主循环、AI 决策、弹道爆炸结算、战争导演、4 波防守模式、台词库
-- `src/render/`：分层地形/环境/载具/士兵渲染、国旗军旗、纹理缓存、战地 1 风格 HUD
+- `src/render/`：分层地形/环境/载具/士兵渲染、国旗军旗、纹理缓存、战地 1 风格 HUD、灰石雕花标题真源（`carvedTitle.ts`）
+- `public/brand/`：固定导出的透明底超清灰石雕花标题 PNG（可随时直接调用或重导覆盖）
+- `poster-studio/`：独立封面与海报工程及 `1920×1080` / `1080×1920` 成品导出目录
 - `src/prologue/`：《灰石之雨》序幕渲染器、Web Audio 配乐与独立导出入口
 - `src/audio/`：Web Audio 程序化枪声、延迟炮声、扳手声、无线电与口琴音效
 - `scripts/`：独立序幕构建与 Playwright + FFmpeg MP4 导出脚本

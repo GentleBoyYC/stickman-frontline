@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23161b1f'/%3E%3Cpath d='M6 19a10 10 0 0 1 20 0z' fill='%2357694a'/%3E%3Crect x='4' y='19' width='24' height='3' fill='%23e8dec8'/%3E%3C/svg%3E" />
+    <title>Stickman World War — 封面与海报工作室</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        background: #0b0e11;
+        color: #ebe6da;
+        font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        padding: 24px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 20px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      h1 {
+        font-size: 18px;
+        letter-spacing: 0.16em;
+        font-weight: 500;
+      }
+      .actions { display: flex; gap: 10px; }
+      button {
+        padding: 8px 18px;
+        background: transparent;
+        color: #f4f2ec;
+        border: 1px solid rgba(255, 255, 255, 0.36);
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        cursor: pointer;
+        transition: background 0.16s ease, color 0.16s ease;
+      }
+      button:hover { background: #ffffff; color: #0b0e11; }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.78fr) minmax(0, 0.72fr);
+        gap: 24px;
+        align-items: start;
+      }
+      figure {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      figcaption {
+        font-size: 12px;
+        color: rgba(235, 230, 218, 0.65);
+        letter-spacing: 0.08em;
+      }
+      canvas {
+        width: 100%;
+        height: auto;
+        display: block;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 20px 52px rgba(0, 0, 0, 0.68);
+        background: #0d1114;
+      }
+      @media (max-width: 960px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>STICKMAN WORLD WAR · 封面与海报工程</h1>
+      <div class="actions">
+        <button id="btn-export-landscape">导出横版封面 (1920×1080)</button>
+        <button id="btn-export-portrait">导出竖版海报 (1080×1920)</button>
+        <button id="btn-export-logo-single">透明底单行标题</button>
+        <button id="btn-export-logo-stacked">透明底双行标题</button>
+      </div>
+    </header>
+    <main class="grid">
+      <figure>
+        <figcaption>横版封面 · 1920 × 1080（16:9）</figcaption>
+        <canvas id="canvas-landscape" width="1920" height="1080"></canvas>
+      </figure>
+      <figure>
+        <figcaption>竖版海报 · 1080 × 1920（9:16）</figcaption>
+        <canvas id="canvas-portrait" width="1080" height="1920"></canvas>
+      </figure>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

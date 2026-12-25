@@ -343,6 +343,10 @@ export class BattlefieldHUD {
               <button type="button" class="toggle-btn active" id="set-render-scale">原生</button>
             </div>
             <div class="setting-row">
+              <span>渲染引擎</span>
+              <button type="button" class="toggle-btn active" id="set-renderer">自动</button>
+            </div>
+            <div class="setting-row">
               <span>全屏显示</span>
               <button type="button" class="toggle-btn" id="set-fullscreen">开启</button>
             </div>
@@ -1019,6 +1023,12 @@ export class BattlefieldHUD {
       this.settings.renderScale = order[nextIdx];
       this.emitSettings();
     });
+    this.root.querySelector('#set-renderer')?.addEventListener('click', () => {
+      const order: Array<'auto' | 'webgl2' | 'canvas2d'> = ['auto', 'webgl2', 'canvas2d'];
+      const nextIdx = (order.indexOf(this.settings.renderer) + 1) % order.length;
+      this.settings.renderer = order[nextIdx];
+      this.emitSettings();
+    });
 
     // Quick mute button in top HUD
     this.root.querySelector('#btn-hud-mute')?.addEventListener('click', () => {
@@ -1203,6 +1213,16 @@ export class BattlefieldHUD {
           ? '均衡 1.5x'
           : '原生';
       rsBtn.classList.toggle('active', this.settings.renderScale === 'native');
+    }
+    const renBtn = this.root.querySelector('#set-renderer');
+    if (renBtn) {
+      renBtn.textContent =
+        this.settings.renderer === 'canvas2d'
+          ? '兼容 2D'
+          : this.settings.renderer === 'webgl2'
+          ? 'WebGL2'
+          : '自动 (GL2)';
+      renBtn.classList.toggle('active', this.settings.renderer !== 'canvas2d');
     }
 
     const hudMute = this.root.querySelector('#btn-hud-mute');

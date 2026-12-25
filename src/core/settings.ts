@@ -2,6 +2,8 @@ export type GameMode = 'campaign' | 'training_range' | 'tutorial';
 
 export type RenderScalePreset = 'native' | 'balanced' | 'performance';
 
+export type RendererBackend = 'auto' | 'webgl2' | 'canvas2d';
+
 export interface GameSettings {
   volume: number; // 0..1
   muted: boolean;
@@ -11,6 +13,7 @@ export interface GameSettings {
   goreEnabled: boolean;
   quality: 'high' | 'smooth';
   renderScale: RenderScalePreset;
+  renderer: RendererBackend;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -22,6 +25,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   goreEnabled: true,
   quality: 'high',
   renderScale: 'native',
+  renderer: 'auto',
 };
 
 const STORAGE_KEY = 'stickman_frontline_settings_v1';
@@ -49,6 +53,10 @@ export function loadSettings(): GameSettings {
         parsed.renderScale === 'balanced' || parsed.renderScale === 'performance' || parsed.renderScale === 'native'
           ? parsed.renderScale
           : fallbackScale,
+      renderer:
+        parsed.renderer === 'webgl2' || parsed.renderer === 'canvas2d' || parsed.renderer === 'auto'
+          ? parsed.renderer
+          : DEFAULT_SETTINGS.renderer,
     };
   } catch {
     return { ...DEFAULT_SETTINGS, renderScale: fallbackScale };

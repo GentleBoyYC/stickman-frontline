@@ -1,28 +1,55 @@
 import './style.css';
 import { BattlefieldAudio } from './audio/soundEngine';
 import { onFullscreenChange } from './core/fullscreen';
-import { loadSettings, saveSettings } from './core/settings';
+import { loadSettings, saveSettings, type RendererBackend } from './core/settings';
 import { perfProbe } from './core/perfProbe';
 import { InputController } from './input/playerInput';
 import { TouchControls } from './input/touchControls';
 import { BattlefieldHUD } from './render/hud';
 import { BattlefieldRenderer } from './render/renderer';
 import { resetTextureCaches } from './render/textures';
+import { DynamicResolutionController } from './render/gl/drs';
+import { createWebGL2Context } from './render/gl/glContext';
+import { WebGLBattlefieldRenderer } from './render/gl/webglRenderer';
 import { PROLOGUE_DURATION, PrologueRenderer, getPrologueActLabel } from './prologue/prologueRenderer';
 import { PrologueAudio } from './prologue/prologueAudio';
 import { WorldSimulation } from './simulation/worldSim';
 
 let canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root') as HTMLElement;
-let ctx = canvas.getContext('2d')!;
+let activeBackend: 'webgl2' | 'canvas2d' = 'canvas2d';
+let ctx2d: CanvasRenderingContext2D | null = null;
+let glCtx: WebGL2RenderingContext | null = null;
+let glRenderer: WebGLBattlefieldRenderer | null = null;
 let contextLostSince: number | null = null;
 let softwareFallbackActive = false;
+let webglForcedFallback = false;
 
 const initialSettings = loadSettings();
+const drs = new DynamicResolutionController();
+
+function resolveQueryRendererOverride(): RendererBackend | null {
+  try {
+    const val = new URLSearchParams(window.location.search).get('renderer');
+    if (val === 'webgl2' || val === 'canvas2d' || val === 'auto') return val;
+  } catch {
+    // ignore URL parse issues
+  }
+  return null;
+}
+
+const queryRendererOverride = resolveQueryRendererOverride();
+
+function desiredBackend(setting: RendererBackend): 'webgl2' | 'canvas2d' {
+  const effective = queryRendererOverride ?? setting;
+  if (effective === 'canvas2d' || webglForcedFallback) return 'canvas2d';
+  return 'webgl2';
+}
+
 const audio = new BattlefieldAudio();
 const sim = new WorldSimulation(audio, 1944);
 sim.applySettings(initialSettings);
-const renderer = new BattlefieldRenderer();
+const renderer2d = new BattlefieldRenderer();
 const prologueRenderer = new PrologueRenderer();
 const prologueAudio = new PrologueAudio();
 prologueAudio.setSettings(initialSettings.volume, initialSettings.muted);
@@ -33,6 +60,68 @@ const inputCtrl = new InputController(canvas);
 const touchCtrl = new TouchControls(hudRoot, canvas, inputCtrl);
 
 inputCtrl.onFirstGesture = () => audio.unlock();
+
+function replaceCanvasElement(): HTMLCanvasElement {
+  const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+  if (canvas.parentElement) {
+    canvas.parentElement.replaceChild(fresh, canvas);
+  }
+  canvas = fresh;
+  inputCtrl.rebindCanvas(canvas);
+  touchCtrl.rebindCanvas(canvas);
+  return canvas;
+}
+
+function initBackend(target: 'webgl2' | 'canvas2d', replaceEl = false): void {
+  if (glRenderer) {
+    glRenderer.dispose();
+    glRenderer = null;
+  }
+  glCtx = null;
+  ctx2d = null;
+  contextLostSince = null;
+
+  if (replaceEl) {
+    replaceCanvasElement();
+  }
+
+  if (target === 'webgl2') {
+    const gl = createWebGL2Context(canvas, {
+      antialias: true,
+      powerPreference: 'default',
+    });
+    if (gl) {
+      try {
+        glCtx = gl;
+        glRenderer = new WebGLBattlefieldRenderer(gl, hudRoot);
+        activeBackend = 'webgl2';
+        attachCanvasListeners(canvas);
+        resize();
+        return;
+      } catch (err) {
+        console.warn('[Renderer] WebGL2 init failed, falling back to Canvas2D:', err);
+        if (glRenderer) {
+          glRenderer.dispose();
+          glRenderer = null;
+        }
+        glCtx = null;
+        webglForcedFallback = true;
+        replaceCanvasElement();
+      }
+    } else {
+      webglForcedFallback = true;
+    }
+  }
+
+  ctx2d = canvas.getContext('2d', { alpha: false });
+  if (!ctx2d) {
+    ctx2d = canvas.getContext('2d');
+  }
+  activeBackend = 'canvas2d';
+  resetTextureCaches();
+  attachCanvasListeners(canvas);
+  resize();
+}
 
 hud.bindCallbacks({
   onStartMode: (mode, nation = 'qingyuan', roleMode = 'offense', mapTheme = 'rain') => {
@@ -52,10 +141,20 @@ hud.bindCallbacks({
     sim.startFromCheckpoint(cp);
   },
   onSettingsChanged: (next) => {
+    const prevScale = sim.settings.renderScale;
     saveSettings(next);
     sim.applySettings(next);
     prologueAudio.setSettings(next.volume, next.muted);
-    resize();
+    if (next.renderScale !== prevScale) drs.reset();
+    if (next.renderer !== 'canvas2d' && webglForcedFallback && next.renderer === 'webgl2') {
+      webglForcedFallback = false;
+    }
+    const want = desiredBackend(next.renderer);
+    if (want !== activeBackend) {
+      initBackend(want, true);
+    } else {
+      resize();
+    }
   },
   onContinueAfterDeath: () => {
     sim.continueFromMemorial();
@@ -129,8 +228,8 @@ let viewH = window.innerHeight;
 function resolveTargetDpr(): number {
   const raw = window.devicePixelRatio || 1;
   if (sim.settings.renderScale === 'performance') return 1;
-  if (sim.settings.renderScale === 'balanced') return Math.min(raw, 1.5);
-  return Math.min(raw, 2);
+  const maxDpr = sim.settings.renderScale === 'balanced' ? Math.min(raw, 1.5) : Math.min(raw, 2);
+  return Math.max(0.75, Math.min(maxDpr, maxDpr * drs.getScale()));
 }
 
 let currentDpr = resolveTargetDpr();
@@ -141,8 +240,11 @@ function resize(): void {
   viewH = Math.max(1, window.innerHeight);
   canvas.width = Math.max(1, Math.floor(viewW * currentDpr));
   canvas.height = Math.max(1, Math.floor(viewH * currentDpr));
-  ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+  if (ctx2d) {
+    ctx2d.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+  }
 }
+
 function attachCanvasListeners(target: HTMLCanvasElement): void {
   target.addEventListener('contextlost', (e) => {
     e.preventDefault();
@@ -153,24 +255,36 @@ function attachCanvasListeners(target: HTMLCanvasElement): void {
     resetTextureCaches();
     resize();
   });
+  target.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (contextLostSince === null) contextLostSince = performance.now();
+  });
+  target.addEventListener('webglcontextrestored', () => {
+    contextLostSince = null;
+    if (activeBackend === 'webgl2' && glCtx && !glCtx.isContextLost()) {
+      initBackend('webgl2', false);
+    }
+  });
 }
 
-function recoverCanvasWithSoftwareFallback(): void {
+function recoverCanvasFallback(): void {
+  if (activeBackend === 'webgl2') {
+    console.warn('[CanvasRecovery] WebGL2 context lost; falling back seamlessly to Canvas2D.');
+    webglForcedFallback = true;
+    initBackend('canvas2d', true);
+    return;
+  }
   if (softwareFallbackActive) return;
-  const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
-  const nextCtx = fresh.getContext('2d', { willReadFrequently: true });
-  if (!nextCtx || !canvas.parentElement) return;
-  canvas.parentElement.replaceChild(fresh, canvas);
-  canvas = fresh;
-  ctx = nextCtx;
+  const fresh = replaceCanvasElement();
+  const nextCtx = fresh.getContext('2d', { alpha: false });
+  if (!nextCtx) return;
+  ctx2d = nextCtx;
   softwareFallbackActive = true;
   contextLostSince = null;
   resetTextureCaches();
   attachCanvasListeners(canvas);
-  inputCtrl.rebindCanvas(canvas);
-  touchCtrl.rebindCanvas(canvas);
   resize();
-  console.warn('[CanvasRecovery] GPU canvas context lost in browser; switched seamlessly to CPU software Canvas2D.');
+  console.warn('[CanvasRecovery] Canvas2D context lost; recreated surface cleanly.');
 }
 
 window.addEventListener('resize', resize);
@@ -178,8 +292,7 @@ onFullscreenChange(() => {
   resize();
   window.setTimeout(resize, 120);
 });
-attachCanvasListeners(canvas);
-resize();
+initBackend(desiredBackend(initialSettings.renderer), false);
 
 // Expose debug & perf handles only in dev mode so production builds stay clean
 if (import.meta.env.DEV) {
@@ -243,6 +356,7 @@ function frame(now: number): void {
   const blocked = hud.isMenuBlockingInput();
 
   if (isPrologue) {
+    glRenderer?.hideOverlays();
     if (!prologuePaused && prologueT < PROLOGUE_DURATION) {
       prologueT = Math.min(PROLOGUE_DURATION, prologueT + dt);
     }
@@ -296,19 +410,39 @@ function frame(now: number): void {
   if (!Number.isFinite(sim.cameraX)) sim.cameraX = 600;
   if (!Number.isFinite(sim.cameraY)) sim.cameraY = 380;
 
-  // Self-heal if Edge/Chromium D3D11 Canvas 2D surface crashes (sad-canvas white screen) and fails to auto-restore
-  const maybeLost = ctx as unknown as { isContextLost?: () => boolean };
-  const isLostNow = typeof maybeLost.isContextLost === 'function' && maybeLost.isContextLost();
+  // Lightweight Dynamic Resolution Scaling (auto-adjusts pixel ratio on slow GPUs / mobile)
+  if (!isTitle && !blocked && sim.settings.renderScale !== 'performance') {
+    if (drs.sample(frameGapMs, 1.0, 0.72)) {
+      resize();
+    }
+  }
+
+  // Self-heal if WebGL2 or Canvas2D surface crashes/loses context and fails to auto-restore
+  const isLostNow =
+    activeBackend === 'webgl2'
+      ? Boolean(glCtx?.isContextLost())
+      : Boolean(
+          ctx2d &&
+            typeof (ctx2d as unknown as { isContextLost?: () => boolean }).isContextLost === 'function' &&
+            (ctx2d as unknown as { isContextLost: () => boolean }).isContextLost()
+        );
   if (isLostNow) {
     if (contextLostSince === null) contextLostSince = now;
-    if (now - contextLostSince > 350) recoverCanvasWithSoftwareFallback();
+    if (now - contextLostSince > (activeBackend === 'webgl2' ? 600 : 350)) recoverCanvasFallback();
   } else {
     contextLostSince = null;
   }
 
-  ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
   const tRen0 = prof ? perfProbe.now() : 0;
-  renderer.render(ctx, sim, sampled, viewW, viewH, isTitle || blocked, currentDpr);
+  let drawCalls: number | undefined;
+  if (activeBackend === 'webgl2' && glRenderer && glCtx && !glCtx.isContextLost()) {
+    glRenderer.render(sim, sampled, viewW, viewH, canvas.width, canvas.height, isTitle || blocked);
+    drawCalls = glRenderer.getLastDrawCalls();
+  } else if (ctx2d) {
+    glRenderer?.hideOverlays();
+    ctx2d.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+    renderer2d.render(ctx2d, sim, sampled, viewW, viewH, isTitle || blocked, currentDpr);
+  }
   if (prof) perfProbe.record('render_total', perfProbe.now() - tRen0);
   const tHud0 = prof ? perfProbe.now() : 0;
   hud.update(sim);
@@ -322,6 +456,8 @@ function frame(now: number): void {
       dpr: currentDpr,
       canvasW: canvas.width,
       canvasH: canvas.height,
+      backend: activeBackend,
+      drawCalls,
       soldiersAlive: alive,
       soldiersTotal: sim.soldiers.length,
       ragdolls: sim.ragdolls.length,

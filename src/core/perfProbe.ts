@@ -10,6 +10,8 @@ export interface PerfSnapshotMeta {
   dpr: number;
   canvasW: number;
   canvasH: number;
+  backend?: string;
+  drawCalls?: number;
   soldiersAlive: number;
   soldiersTotal: number;
   ragdolls: number;
@@ -215,7 +217,7 @@ class PerfProbe {
     const rep = this.report();
     const m = rep.meta;
     const lines = [
-      `PERF [F9]  ${m.fps.toFixed(1)} FPS | ${m.canvasW}x${m.canvasH} dpr=${m.dpr.toFixed(2)} | ${m.mapTheme} x=${Math.round(m.cameraX)}`,
+      `PERF [F9]  ${m.fps.toFixed(1)} FPS | ${m.backend ?? 'c2d'}${m.drawCalls !== undefined ? ` dc=${m.drawCalls}` : ''} | ${m.canvasW}x${m.canvasH} dpr=${m.dpr.toFixed(2)} | ${m.mapTheme} x=${Math.round(m.cameraX)}`,
       `units=${m.soldiersAlive}/${m.soldiersTotal} rag=${m.ragdolls} veh=${m.vehicles} pt=${m.particles} blast=${m.blastEffects} proj=${m.projectiles}`,
       '--- avg / p95 / max (ms) ---',
     ];

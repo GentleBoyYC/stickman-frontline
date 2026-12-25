@@ -124,8 +124,10 @@ function tryTriggerIdleLife(
 
   // Initiate natural 2-person conversation occasionally when genuinely calm
   if (soldier.aiBarkTimer <= 0 && Math.random() < 0.036) {
-    const buddy = allSoldiers.find(
-      (b) =>
+    let buddy: Soldier | undefined;
+    for (let i = 0; i < allSoldiers.length; i++) {
+      const b = allSoldiers[i];
+      if (
         b.alive &&
         !b.isPlayer &&
         !b.downed &&
@@ -135,7 +137,11 @@ function tryTriggerIdleLife(
         (inVehicle ? b.inVehicleId === soldier.inVehicleId : b.inVehicleId === null && Math.abs(b.x - soldier.x) < 145) &&
         b.speechTimer <= 0 &&
         !b.pendingReplyText
-    );
+      ) {
+        buddy = b;
+        break;
+      }
+    }
     if (buddy) {
       const pair = sharedDialogueRouter.drawChatPair({
         theme: mapTheme,
@@ -199,21 +205,25 @@ function tryTriggerIdleLife(
   }
 }
 function computeSquadAnchorX(soldier: Soldier, allSoldiers: Soldier[]): number | null {
-  const mates = allSoldiers.filter(
-    (m) =>
-      m.alive &&
-      !m.downed &&
-      m.desertionState === 'normal' &&
-      m.faction === soldier.faction &&
-      m.squadId === soldier.squadId &&
-      m.inVehicleId === null
-  );
-  if (mates.length <= 1) return null;
-  const leader = mates.find((m) => m.role === 'officer' || m.isPlayer);
-  if (leader) return leader.x;
+  let count = 0;
   let sum = 0;
-  for (const m of mates) sum += m.x;
-  return sum / mates.length;
+  for (let i = 0; i < allSoldiers.length; i++) {
+    const m = allSoldiers[i];
+    if (
+      !m.alive ||
+      m.downed ||
+      m.desertionState !== 'normal' ||
+      m.faction !== soldier.faction ||
+      m.squadId !== soldier.squadId ||
+      m.inVehicleId !== null
+    ) {
+      continue;
+    }
+    if (m.role === 'officer' || m.isPlayer) return m.x;
+    sum += m.x;
+    count++;
+  }
+  return count > 1 ? sum / count : null;
 }
 
 export function evaluateMoraleBreak(
@@ -711,7 +721,13 @@ export function computeSoldierAI(
 
   // Staging base calm prep: EVERY base teammate visibly prepares with fuel cans, shell crates, medkits & checks!
   const inBase = soldier.faction === 'allies' && soldier.x < 3180;
-  const playerUnit = allSoldiers.find((s) => s.isPlayer && s.alive);
+  let playerUnit: Soldier | undefined;
+  for (let i = 0; i < allSoldiers.length; i++) {
+    if (allSoldiers[i].isPlayer && allSoldiers[i].alive) {
+      playerUnit = allSoldiers[i];
+      break;
+    }
+  }
   const convoyDeparted = Boolean(
     vehicles.some((v) => v.faction === 'allies' && v.kind === 'ifv' && !v.destroyed && (v.x > 2900 || v.passengerIds.some((pid) => pid === playerUnit?.id))) ||
       (playerUnit && playerUnit.x > 2900)

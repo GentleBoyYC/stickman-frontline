@@ -220,13 +220,25 @@ export function drawVehicleGL(
     drawLocalLine(-25, -81, 31, -81, 1.3, 'rgba(210,224,212,0.28)');
     drawLocalRect(18, -78, 9, 4, '#1b2224');
 
-    // Cupola hatch
+    // Cupola collar & hinged rotating armored hatch lid + interior shaft glow
     const hx = 8 + TANK_HATCH_LOCAL.hatchHingeTurretX;
     const hy = -64 + TANK_HATCH_LOCAL.hatchHingeTurretY;
-    drawLocalRect(hx - 2, hy, TANK_HATCH_LOCAL.hatchWidth + 4, 6, v.destroyed ? '#1b1918' : vf === 'allies' ? '#36402d' : '#3d3434');
+    const hw = TANK_HATCH_LOCAL.hatchWidth;
+    drawLocalRect(hx - 2, hy, hw + 4, 6, v.destroyed ? '#1b1918' : vf === 'allies' ? '#36402d' : '#3d3434');
     if (v.hatchOpen > 0.06 && !v.destroyed) {
-      drawLocalRect(hx + 2, hy + 1, TANK_HATCH_LOCAL.hatchWidth - 4, 5, '#120d0c');
+      drawLocalRect(hx + 2, hy + 1, hw - 4, 5, '#120d0c');
+      const [gx, gy] = toW(hx + hw * 0.5, hy);
+      const glowUV = textures.atlasUVs.get('glow_amber');
+      if (textures.atlasTex && glowUV) {
+        batch.setBlend('additive');
+        batch.drawSprite(textures.atlasTex, glowUV, gx - 28, gy - 36, 56, 42, 0.42 * v.hatchOpen, 1, 0.46, 0.22);
+        batch.setBlend('alpha');
+      }
     }
+    const hatchAng = -v.hatchOpen * 2.08;
+    const lidX1 = hx + Math.cos(hatchAng) * hw;
+    const lidY1 = hy + Math.sin(hatchAng) * hw;
+    drawLocalLine(hx, hy - 2, lidX1, lidY1 - 2, 4.5, v.destroyed ? '#1e1c1b' : vf === 'allies' ? '#4f5d42' : '#534747');
 
     // Sloped heavy tank hull (split into 2 clean quads for exact sloped nose silhouette!)
     const hullCol = v.destroyed ? '#221f1d' : vf === 'allies' ? '#49573b' : '#4d4141';

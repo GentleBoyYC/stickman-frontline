@@ -50,6 +50,9 @@ export class WebGLBattlefieldRenderer {
   private textures: GLTextureManager;
   private textOverlay: WorldTextOverlay;
   private speechCandidates: Soldier[] = [];
+  private shockwavesBuf = new Float32Array(16); // 4 * vec4
+  private lightsBuf = new Float32Array(32); // 8 * vec4
+  private lightColorsBuf = new Float32Array(24); // 8 * vec3
   private lastDrawCalls = 0;
 
   constructor(gl: WebGL2RenderingContext, hudHost: HTMLElement | null) {
@@ -99,7 +102,8 @@ export class WebGLBattlefieldRenderer {
     sim.refreshEntityMaps();
     const player = sim.getPlayer();
 
-    batch.beginFrame(pixelW, pixelH);
+    const useSceneFbo = sim.settings?.quality !== 'smooth';
+    batch.beginFrame(pixelW, pixelH, useSceneFbo);
 
     const timed = (label: string, fn: () => void) => {
       if (!prof) {
@@ -287,6 +291,70 @@ export class WebGLBattlefieldRenderer {
           ? clamp((sim.playerDeathTimer - 0.1) / 1.15, 0, 1) * 0.74
           : 0;
 
+      // Collect up to 4 active explosion shockwave refraction ripples & 8 dynamic GPU point lights
+      let shockCount = 0;
+      let lightCount = 0;
+      if (useSceneFbo) {
+        const toScreenU = (wx: number) => (wx - camLeft) / Math.max(1, worldViewW);
+        const toScreenV = (wy: number) => (wy - camTop) / Math.max(1, worldViewH);
+
+        for (let i = 0; i < sim.blastEffects.length && shockCount < 4; i++) {
+          const be = sim.blastEffects[i];
+          if (be.age >= 0.44 || be.radius <= 0) continue;
+          const su = toScreenU(be.x);
+          const sv = toScreenV(be.y);
+          if (su < -0.35 || su > 1.35 || sv < -0.35 || sv > 1.35) continue;
+          const t = be.age / 0.44;
+          const radH = ((be.radius * (0.35 + t * 2.15)) / Math.max(1, worldViewH));
+          const strength = (1 - t) * (1 - t) * clamp(be.radius / 105, 0.45, 1.25);
+          const o = shockCount * 4;
+          this.shockwavesBuf[o] = su;
+          this.shockwavesBuf[o + 1] = sv;
+          this.shockwavesBuf[o + 2] = radH;
+          this.shockwavesBuf[o + 3] = strength;
+          shockCount++;
+        }
+
+        const pushLight = (wx: number, wy: number, radiusPx: number, intensity: number, r: number, g: number, b: number) => {
+          if (lightCount >= 8 || intensity <= 0.02) return;
+          const su = toScreenU(wx);
+          const sv = toScreenV(wy);
+          if (su < -0.5 || su > 1.5 || sv < -0.5 || sv > 1.5) return;
+          const o = lightCount * 4;
+          this.lightsBuf[o] = su;
+          this.lightsBuf[o + 1] = sv;
+          this.lightsBuf[o + 2] = radiusPx / Math.max(1, worldViewH);
+          this.lightsBuf[o + 3] = intensity;
+          const co = lightCount * 3;
+          this.lightColorsBuf[co] = r;
+          this.lightColorsBuf[co + 1] = g;
+          this.lightColorsBuf[co + 2] = b;
+          lightCount++;
+        };
+
+        for (let i = 0; i < sim.lightFlashes.length && lightCount < 5; i++) {
+          const lf = sim.lightFlashes[i];
+          const a = clamp(lf.life / Math.max(0.01, lf.maxLife), 0, 1);
+          pushLight(lf.x, lf.y, lf.r * 2.4, a * a * 0.72, 1.0, 0.66, 0.34);
+        }
+        for (let i = 0; i < sim.flares.length && lightCount < 7; i++) {
+          const fl = sim.flares[i];
+          const fade = clamp(fl.life / 2.6, 0, 1);
+          const red = fl.color === '#ff6454';
+          pushLight(fl.x, fl.y, 440, fade * 0.42, 1.0, red ? 0.34 : 0.85, red ? 0.28 : 0.56);
+        }
+        if (sim.mode === 'campaign') {
+          const trenchSpots = [28200, 29060, 30200, 31600, 34320, 36100];
+          for (let i = 0; i < trenchSpots.length && lightCount < 8; i++) {
+            const bx = trenchSpots[i] + 24;
+            if (bx < viewMinX - 180 || bx > viewMaxX + 180) continue;
+            const by = sim.terrain.getTerrainY(bx) - 18;
+            const flicker = 0.84 + 0.16 * Math.sin(sim.time * 7.5 + bx * 0.01);
+            pushLight(bx, by, 185, 0.34 * flicker, 1.0, 0.56, 0.22);
+          }
+        }
+      }
+
       batch.drawPostFx({
         time: sim.time,
         width: pixelW,
@@ -300,6 +368,11 @@ export class WebGLBattlefieldRenderer {
         bloodAlpha,
         collapseAlpha,
         fadeOutAlpha,
+        shockCount,
+        shockwaves: this.shockwavesBuf,
+        lightCount,
+        lights: this.lightsBuf,
+        lightColors: this.lightColorsBuf,
       });
 
       // Dynamic recoil reticle drawn crisp above PostFX
@@ -585,6 +658,24 @@ export class WebGLBattlefieldRenderer {
         batch.strokeLine(wx, waterTop + 5 + wave, wx + 22, waterTop + 5 + wave, 1.1, theme.canal.waveStroke);
         const rip = (sim.time * 1.4 + wx * 0.013) % 1;
         batch.strokeEllipse(wx + 12, waterTop + 14 + (wx % 20), 4 + rip * 14, 1.5 + rip * 3, 0.9, `rgba(${wr},${wg},${wb},1)`, 0.22 * (1 - rip), 10);
+      }
+      // Subtle shimmering reflections of active flares & nearby blast flashes on canal water
+      for (let i = 0; i < sim.flares.length; i++) {
+        const fl = sim.flares[i];
+        if (fl.x < c - 300 || fl.x > c + 300) continue;
+        const fade = clamp(fl.life / 2.6, 0, 1);
+        const red = fl.color === '#ff6454';
+        for (let r = 0; r < 5; r++) {
+          const rw = 26 - r * 3.5 + Math.sin(sim.time * 4.5 + r * 1.4) * 5;
+          const ry = waterTop + 6 + r * 10;
+          batch.strokeLine(fl.x - rw, ry, fl.x + rw, ry, 2.2, red ? 'rgba(255,112,92,1)' : 'rgba(255,228,158,1)', fade * (0.28 - r * 0.04));
+        }
+      }
+      for (let i = 0; i < sim.lightFlashes.length; i++) {
+        const lf = sim.lightFlashes[i];
+        if (lf.x < c - 320 || lf.x > c + 320) continue;
+        const a = clamp(lf.life / Math.max(0.01, lf.maxLife), 0, 1);
+        batch.strokeLine(lf.x - 32, waterTop + 8, lf.x + 32, waterTop + 8, 3.2, 'rgba(255,186,98,1)', a * 0.34);
       }
     }
   }

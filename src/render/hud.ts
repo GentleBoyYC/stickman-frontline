@@ -1379,9 +1379,15 @@ export class BattlefieldHUD {
     } else if (sim.campaignRoleMode === 'defense' && sim.defenseState) {
       const ds = sim.defenseState;
       const lineNames = { 1: '前沿哨线', 2: '主战壕防线', 3: '指挥部核心' } as const;
-      const aliveEnemies = sim.soldiers.filter((s) => s.alive && s.faction === 'enemies').length +
-        sim.vehicles.filter((v) => !v.destroyed && v.faction === 'enemies').length +
-        ds.spawnQueue.length;
+      let aliveEnemies = ds.spawnQueue.length;
+      for (let i = 0; i < sim.soldiers.length; i++) {
+        const s = sim.soldiers[i];
+        if (s.alive && s.faction === 'enemies') aliveEnemies++;
+      }
+      for (let i = 0; i < sim.vehicles.length; i++) {
+        const v = sim.vehicles[i];
+        if (!v.destroyed && v.faction === 'enemies') aliveEnemies++;
+      }
       if (ds.phase === 'prep') {
         this.setRichText('t:sec', d.sector, `死守东岸 · 整备 ${Math.max(0, Math.ceil(ds.timer))}s · 余雷${ds.minesLeft} [B]`);
       } else if (ds.phase === 'lull') {
@@ -1659,8 +1665,18 @@ export class BattlefieldHUD {
     const spec = slot ? WEAPON_SPECS[slot.weaponId] : null;
     let ammoText: string;
     if (player.operatingNodeId !== null) {
-      const mg = sim.nodes.find((n) => n.id === player.operatingNodeId);
-      ammoText = mg ? `重机枪阵地  ${mg.ammo} / ${mg.maxAmmo} · [E] 离开` : '重机枪阵地';
+      let foundMg = false;
+      let mgAmmo = 0;
+      let mgMax = 0;
+      for (let i = 0; i < sim.nodes.length; i++) {
+        if (sim.nodes[i].id === player.operatingNodeId) {
+          foundMg = true;
+          mgAmmo = sim.nodes[i].ammo;
+          mgMax = sim.nodes[i].maxAmmo;
+          break;
+        }
+      }
+      ammoText = foundMg ? `重机枪阵地  ${mgAmmo} / ${mgMax} · [E] 离开` : '重机枪阵地';
     } else if (player.inVehicleId !== null && player.vehicleSeat === 'gunner') {
       const veh = sim.getVehicleById(player.inVehicleId);
       if (veh?.kind === 'tank') {
@@ -1680,7 +1696,10 @@ export class BattlefieldHUD {
     this.setRichText('t:am', d.ammo, ammoText);
 
     if (d.slots) {
-      const slotsKey = `${player.activeSlot}:${player.slots.map((s) => s.weaponId).join(',')}`;
+      let slotsKey = `${player.activeSlot}:${player.slots.length}:`;
+      for (let i = 0; i < player.slots.length; i++) {
+        slotsKey += player.slots[i].weaponId + ',';
+      }
       if (slotsKey !== this.lastSlotsKey) {
         this.lastSlotsKey = slotsKey;
         d.slots.innerHTML = player.slots

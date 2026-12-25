@@ -1,6 +1,7 @@
 import { MAP_ZONES, WEAPON_SPECS, WORLD_WIDTH } from '../core/constants';
 import { clamp, compactInPlace } from '../core/math';
 import { perfProbe } from '../core/perfProbe';
+import { SpatialGrid1D } from '../core/spatialGrid';
 import {
   DEFAULT_SETTINGS,
   type GameMode,
@@ -134,6 +135,22 @@ export class WorldSimulation {
   public vehicleById = new Map<number, Vehicle>();
   private ragdollBodiesBuf: RagdollBody[] = [];
   private ragdollPartsBuf: RagdollBody[] = [];
+  public soldierGrid = new SpatialGrid1D(WORLD_WIDTH + 2000, 256);
+  private reusedAiDecision: AIDecision = {
+    intent: { moveX: 0, sprint: false, jumpPressed: false, dropDown: false },
+    firePressed: false,
+    fireHeld: false,
+    throwFrag: false,
+    throwSmoke: false,
+    digTrench: false,
+    healSelf: false,
+    healTargetId: null,
+    boardVehicleId: null,
+    exitVehicle: false,
+    issuedOrder: undefined,
+    executionTargetId: null,
+    acceptedSurrenderId: null,
+  };
   public drones: Drone[] = [];
   public flares: IlluminationFlare[] = [];
   public crates: SupplyCrate[] = [];
@@ -1387,6 +1404,7 @@ export class WorldSimulation {
     // 3. Step All Soldiers (Player + AI identically simulated!)
     if (prof) perfProbe.add('sim_vehicles', perfProbe.now() - tVeh);
     const tSol = prof ? perfProbe.now() : 0;
+    this.soldierGrid.rebuildSoldiers(this.soldiers);
     for (const s of this.soldiers) {
       if (!s.alive) continue;
 
@@ -1462,22 +1480,25 @@ export class WorldSimulation {
           if (prof) perfProbe.add('sim_ai', perfProbe.now() - tAi);
           this.aiDecisionCache.set(s.id, ai);
         } else {
-          // Reuse continuous state ONLY; strictly zero every one-shot pulse field!
-          ai = {
-            intent: { ...cached.intent, jumpPressed: false },
-            firePressed: false,
-            fireHeld: cached.fireHeld,
-            throwFrag: false,
-            throwSmoke: false,
-            digTrench: cached.digTrench,
-            healSelf: cached.healSelf,
-            healTargetId: cached.healTargetId,
-            boardVehicleId: cached.boardVehicleId,
-            exitVehicle: false,
-            issuedOrder: undefined,
-            executionTargetId: null,
-            acceptedSurrenderId: null,
-          };
+          // Zero-allocation reuse of continuous state; strictly zero every one-shot pulse field!
+          const reuse = this.reusedAiDecision;
+          reuse.intent.moveX = cached.intent.moveX;
+          reuse.intent.sprint = cached.intent.sprint;
+          reuse.intent.dropDown = cached.intent.dropDown;
+          reuse.intent.jumpPressed = false;
+          reuse.firePressed = false;
+          reuse.fireHeld = cached.fireHeld;
+          reuse.throwFrag = false;
+          reuse.throwSmoke = false;
+          reuse.digTrench = cached.digTrench;
+          reuse.healSelf = cached.healSelf;
+          reuse.healTargetId = cached.healTargetId;
+          reuse.boardVehicleId = cached.boardVehicleId;
+          reuse.exitVehicle = false;
+          reuse.issuedOrder = undefined;
+          reuse.executionTargetId = null;
+          reuse.acceptedSurrenderId = null;
+          ai = reuse;
         }
         if (ai.issuedOrder) {
           if (s.faction === 'allies') {
@@ -1569,8 +1590,11 @@ export class WorldSimulation {
 
       // Dynamic combat dragging mode when carrying a wounded buddy under enemy fire!
       if (s.alive && s.carryingSoldierId !== null) {
-        const nearThreat = this.soldiers.some(
-          (e) => e.alive && e.faction !== s.faction && !e.downed && Math.abs(e.x - s.x) < 460
+        const nearThreat = this.soldierGrid.hasMatchInRange(
+          this.soldiers,
+          s.x,
+          460,
+          (e) => e.faction !== s.faction && !e.downed
         );
         s.draggingWounded = nearThreat || s.suppression > 0.2;
       } else if (s.draggingWounded) {
@@ -1610,9 +1634,12 @@ export class WorldSimulation {
         this.aiSupportCooldown <= 0 &&
         this.director.battlePhase === 'clash'
       ) {
-        const clusteredEnemies = this.soldiers.filter(
-          (e) => e.alive && e.faction === 'enemies' && e.x > s.x + 220 && e.x < s.x + 760
-        ).length;
+        const clusteredEnemies = this.soldierGrid.countInSpan(
+          this.soldiers,
+          s.x + 220,
+          s.x + 760,
+          (e) => e.faction === 'enemies'
+        );
         if (clusteredEnemies >= 2) {
           this.aiSupportCooldown = 115;
           this.callSupportFlare(s, 460);

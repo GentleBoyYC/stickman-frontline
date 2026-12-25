@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>gl2d-lite — 最小演示</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1114; font-family: "Segoe UI", "PingFang SC", sans-serif; color: #ece6d8; }
+      canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+      #hud {
+        position: fixed; top: 14px; left: 16px; pointer-events: none;
+        padding: 8px 12px; background: rgba(10,14,18,0.72); border: 1px solid rgba(255,255,255,0.16);
+        font: 12px/1.5 Consolas, "Microsoft YaHei", monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="demo-canvas"></canvas>
+    <div id="hud">gl2d-lite demo · 点击屏幕触发冲击波折射 + 动态光照 + 粒子爆破</div>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>
